@@ -16,6 +16,7 @@
 
 package android.net;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.Context;
 import android.net.networkstack.ModuleNetworkStackClient;
@@ -31,8 +32,8 @@ import java.util.function.Consumer;
 /**
  * Manager class used to communicate with the ip memory store service in the network stack,
  * which is running in a separate module.
- * @hide
 */
+@Hide
 public class IpMemoryStore extends IpMemoryStoreClient {
     private static final String TAG = IpMemoryStore.class.getSimpleName();
     @NonNull private final CompletableFuture<IIpMemoryStore> mService;

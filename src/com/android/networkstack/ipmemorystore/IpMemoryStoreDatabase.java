@@ -19,6 +19,7 @@ package com.android.networkstack.ipmemorystore;
 import static com.android.net.module.util.Inet4AddressUtils.inet4AddressToIntHTH;
 import static com.android.net.module.util.Inet4AddressUtils.intToInet4AddressHTH;
 
+import android.annotation.Hide;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -51,9 +52,8 @@ import java.util.StringJoiner;
  *
  * This class groups together the contracts and the SQLite helper used to
  * use the database.
- *
- * @hide
  */
+@Hide
 public class IpMemoryStoreDatabase {
     private static final String TAG = IpMemoryStoreDatabase.class.getSimpleName();
     // A pair of NetworkAttributes objects is group-close if the confidence that they are

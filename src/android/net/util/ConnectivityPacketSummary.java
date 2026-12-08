@@ -59,6 +59,7 @@ import static com.android.net.module.util.NetworkStackConstants.IPV6_SRC_ADDR_OF
 import static com.android.net.module.util.NetworkStackConstants.UDP_HEADER_LEN;
 import static com.android.net.module.util.NetworkStackConstants.UDP_LENGTH_OFFSET;
 
+import android.annotation.Hide;
 import android.net.MacAddress;
 import android.net.dhcp.DhcpPacket;
 
@@ -73,9 +74,8 @@ import java.util.StringJoiner;
  * Critical connectivity packet summarizing class.
  *
  * Outputs short descriptions of ARP, DHCPv4, and IPv6 RS/RA/NS/NA packets.
- *
- * @hide
  */
+@Hide
 public class ConnectivityPacketSummary {
     private static final String TAG = ConnectivityPacketSummary.class.getSimpleName();
 

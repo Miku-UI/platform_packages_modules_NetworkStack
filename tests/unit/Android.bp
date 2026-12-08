@@ -33,7 +33,7 @@ java_defaults {
         "mockito-target-extended-minus-junit4",
         "net-tests-utils",
         "net-utils-framework-common",
-        "testables",
+        "testable-framework-libs",
         "truth",
     ],
     libs: [
@@ -61,6 +61,7 @@ java_defaults {
 // configuration needed by the tests is in the NetworkStackTestsDefaults rule.
 android_library {
     name: "NetworkStackTestsLib",
+    test_only: true,
     min_sdk_version: "31",
     defaults: ["NetworkStackTestsDefaults"],
     static_libs: ["NetworkStackApiStableLib"],

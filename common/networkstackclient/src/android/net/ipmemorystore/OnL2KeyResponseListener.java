@@ -16,12 +16,13 @@
 
 package android.net.ipmemorystore;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 /**
  * A listener for the IpMemoryStore to return a L2 key.
- * @hide
  */
+@Hide
 public interface OnL2KeyResponseListener {
     /**
      * The operation has completed with the specified status.

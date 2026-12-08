@@ -1,0 +1,3 @@
+# Bug component: 31808
+include platform/frameworks/base:/core/memory_budgets/OWNERS
+lorenzo@google.com #{LAST_RESORT_SUGGESTION}

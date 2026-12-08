@@ -16,6 +16,7 @@
 
 package android.net;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
 import android.os.Parcel;
@@ -35,8 +36,8 @@ import java.util.Objects;
  * A simple object for retrieving the results of a DHCP request.
  * Optimized (attempted) for that jni interface
  * TODO: remove this class and replace with other existing constructs
- * @hide
  */
+@Hide
 public final class DhcpResults implements Parcelable {
     private static final String TAG = "DhcpResults";
 
@@ -108,8 +109,8 @@ public final class DhcpResults implements Parcelable {
 
     /**
      * @see StaticIpConfiguration#getRoutes(String)
-     * @hide
      */
+    @Hide
     public List<RouteInfo> getRoutes(String iface) {
         return toStaticIpConfiguration().getRoutes(iface);
     }

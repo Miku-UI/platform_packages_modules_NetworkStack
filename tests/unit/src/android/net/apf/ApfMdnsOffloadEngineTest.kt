@@ -26,13 +26,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import androidx.test.filters.SmallTest
-import com.android.testutils.DevSdkIgnoreRule
 import com.android.testutils.DevSdkIgnoreRule.IgnoreUpTo
 import com.android.testutils.DevSdkIgnoreRunner
 import com.android.testutils.visibleOnHandlerThread
 import org.junit.After
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.any
@@ -54,9 +52,6 @@ private const val TIMEOUT_MS: Long = 1000
 @SmallTest
 @IgnoreUpTo(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class ApfMdnsOffloadEngineTest {
-
-    @get:Rule
-    val ignoreRule = DevSdkIgnoreRule()
 
     private val TAG = ApfMdnsOffloadEngineTest::class.java.simpleName
 

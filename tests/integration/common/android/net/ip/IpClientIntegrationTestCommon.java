@@ -55,10 +55,12 @@ import static android.net.ip.IpReachabilityMonitor.NUD_MCAST_RESOLICIT_NUM;
 import static android.net.ip.IpReachabilityMonitor.nudEventTypeToInt;
 import static android.net.ipmemorystore.Status.SUCCESS;
 import static android.system.OsConstants.ETH_P_IPV6;
+import static android.system.OsConstants.IFA_F_DEPRECATED;
 import static android.system.OsConstants.IFA_F_TEMPORARY;
 import static android.system.OsConstants.IPPROTO_ICMPV6;
 import static android.system.OsConstants.IPPROTO_IPV6;
 import static android.system.OsConstants.IPPROTO_UDP;
+import static android.system.OsConstants.RT_SCOPE_UNIVERSE;
 
 import static com.android.net.module.util.Inet4AddressUtils.getBroadcastAddress;
 import static com.android.net.module.util.Inet4AddressUtils.getPrefixMaskAsInet4Address;
@@ -85,7 +87,6 @@ import static com.android.net.module.util.NetworkStackConstants.NEIGHBOR_ADVERTI
 import static com.android.net.module.util.NetworkStackConstants.NEIGHBOR_ADVERTISEMENT_FLAG_SOLICITED;
 import static com.android.net.module.util.NetworkStackConstants.PIO_FLAG_AUTONOMOUS;
 import static com.android.net.module.util.NetworkStackConstants.PIO_FLAG_ON_LINK;
-import static com.android.networkstack.util.NetworkStackUtils.IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.IP_REACHABILITY_IGNORE_NUD_FAILURE_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.IP_REACHABILITY_IGNORE_ORGANIC_NUD_FAILURE_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.IP_REACHABILITY_ROUTER_MAC_CHANGE_FAILURE_ONLY_AFTER_ROAM_VERSION;
@@ -186,7 +187,6 @@ import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.SystemClock;
-import android.platform.test.annotations.EnableFlags;
 import android.provider.Settings;
 import android.stats.connectivity.NudEventType;
 import android.system.ErrnoException;
@@ -227,7 +227,6 @@ import com.android.net.module.util.structs.PrefixInformationOption;
 import com.android.net.module.util.structs.RdnssOption;
 import com.android.networkstack.R;
 import com.android.networkstack.ipmemorystore.IpMemoryStoreService;
-import com.android.networkstack.mainline.beta.Flags;
 import com.android.networkstack.metrics.IpProvisioningMetrics;
 import com.android.networkstack.metrics.IpReachabilityMonitorMetrics;
 import com.android.networkstack.metrics.NetworkQuirkMetrics;
@@ -237,7 +236,6 @@ import com.android.networkstack.util.NetworkStackUtils;
 import com.android.server.NetworkStackService.NetworkStackServiceManager;
 import com.android.testutils.CompatUtil;
 import com.android.testutils.ConnectivityDiagnosticsCollector;
-import com.android.testutils.DevSdkIgnoreRule;
 import com.android.testutils.DevSdkIgnoreRule.IgnoreUpTo;
 import com.android.testutils.DevSdkIgnoreRunner;
 import com.android.testutils.HandlerUtils;
@@ -339,8 +337,6 @@ public abstract class IpClientIntegrationTestCommon {
     // properly set the flags, so the SetFlagsRule is part of the IpClientSignatureTest subclass.
     // The IpClientRootTest uses a custom rule that optionally skips tests based on the @EnableFlags
     // values without actually enabling them (similar to the existing CheckFlagsRule).
-    @Rule
-    public final DevSdkIgnoreRule mIgnoreRule = new DevSdkIgnoreRule();
     @Rule
     public final TestName mTestNameRule = new TestName();
 
@@ -775,10 +771,6 @@ public abstract class IpClientIntegrationTestCommon {
         final Method testMethod = IpClientIntegrationTestCommon.class.getMethod(testMethodName);
         mIsSignatureRequiredTest = testMethod.getAnnotation(SignatureRequiredTest.class) != null;
         assumeFalse(testSkipped());
-
-        // Enable replacement of netd usage with netlink in IpClient.
-        setFeatureEnabled(NetworkStackUtils.IPCLIENT_REPLACE_NETD_WITH_NETLINK_VERSION,
-                true /* isIpClientReplaceNetdWithNetlinkEnabled */);
 
         // Set flags based on test method annotations.
         final Flag[] flags = testMethod.getAnnotationsByType(Flag.class);
@@ -4980,7 +4972,7 @@ public abstract class IpClientIntegrationTestCommon {
         });
 
         // Send large amount of RAs to overflow the netlink socket receive buffer.
-        for (int i = 0; i < 200; i++) {
+        for (int i = 0; i < 500; i++) {
             sendBasicRouterAdvertisement(false /* waitRs */);
         }
 
@@ -5036,31 +5028,67 @@ public abstract class IpClientIntegrationTestCommon {
 
     @Test
     public void testDeprecatedGlobalUnicastAddress() throws Exception {
+        // LinkProperties.hasGlobalIpv6Address() was updated recently to check for global valid
+        // IPv6 addresses instead of global preferred IPv6 addresses. If the underlying framework
+        // does not have this updated behavior (i.e. does not consider deprecated global IPv6
+        // addresses as global), skip this test.
+        final LinkProperties lpCheck = new LinkProperties();
+        lpCheck.addLinkAddress(new LinkAddress("2001:db8::1/64",
+                IFA_F_DEPRECATED, RT_SCOPE_UNIVERSE));
+        assumeTrue("LinkProperties.hasGlobalIpv6Address() does not consider deprecated addresses",
+                lpCheck.hasGlobalIpv6Address());
+
         ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
                 .withoutIPv4()
                 .build();
         startIpClientProvisioning(config);
         doIpv6OnlyProvisioning();
 
-        // Send RA with PIO(0 preferred but valid lifetime) to deprecate the global IPv6 addresses.
-        // Check all of global IPv6 addresses will become deprecated, but still valid.
-        // NetworkStackUtils#isIPv6GUA() will return false for deprecated addresses, however, when
-        // checking if the DNS is still reachable, deprecated addresses are not acceptable, that
-        // results in the on-link DNS server gets lost from LinkProperties, and provisioning failure
-        // happened.
-        // TODO: update the logic of checking reachable on-link DNS server to accept the deprecated
-        // addresses, then onProvisioningFailure callback should never happen.
+        // Send RA with PIO (0 preferred but valid lifetime) to deprecate the global IPv6 addresses.
+        // All global IPv6 addresses will become deprecated, but still valid.
+        // NetworkStackUtils#isIPv6GUA() will return false for deprecated addresses. Per RFC 4862,
+        // the addresses remain valid and usable, so this must not cause a provisioning failure.
+        // Deprecation alone does not trigger an onLinkPropertiesChange callback: use after() to
+        // wait out the window and verify that onProvisioningFailure never fires.
         sendRouterAdvertisement(false /* waitForRs*/, (short) 1800 /* router lifetime */,
                 3600 /* valid */, 0 /* preferred */);
-        final ArgumentCaptor<LinkProperties> captor = ArgumentCaptor.forClass(LinkProperties.class);
-        verify(mCb, timeout(TEST_TIMEOUT_MS)).onProvisioningFailure(captor.capture());
-        final LinkProperties lp = captor.getValue();
-        assertNotNull(lp);
-        assertFalse(lp.hasGlobalIpv6Address());
-        assertEquals(3, lp.getLinkAddresses().size()); // IPv6 privacy, stable privacy, link-local
-        for (LinkAddress la : lp.getLinkAddresses()) {
-            assertFalse(NetworkStackUtils.isIPv6GUA(la));
-        }
+        verify(mCb, after(TEST_TIMEOUT_MS).never()).onProvisioningFailure(any());
+
+        // Deprecation alone does not trigger an onLinkPropertiesChange callback (see above).
+        // Send another RA that adds a second RDNSS server to flush an onLinkPropertiesChange
+        // callback carrying the current address state.
+        // Do not include a PIO, so the kernel does not touch the address lifetimes again.
+        final String secondDnsServer = "2001:4860:4860::8888";
+        final ByteBuffer rdnss = buildRdnssOption(3600 /* lifetime */,
+                IPV6_OFF_LINK_DNS_SERVER, secondDnsServer);
+        sendRouterAdvertisement(false /* waitForRs */, (short) 1800 /* router lifetime */, rdnss);
+
+        // The flushed LinkProperties must show that the deprecated addresses are all still
+        // present and still count as global IPv6 addresses (deprecated but valid), that they
+        // are no longer preferred (isIPv6GUA() returns false), and that the off-link DNS
+        // servers were kept because deprecated addresses now count as reachable sources.
+        verify(mCb, timeout(TEST_TIMEOUT_MS).atLeastOnce()).onLinkPropertiesChange(
+                argThat(newLp -> {
+                    // Match the LinkProperties update triggered by the second RA (containing
+                    // secondDnsServer).
+                    if (!newLp.getDnsServers().contains(ipv6Addr(secondDnsServer))) {
+                        return false;
+                    }
+                    // In that update, verify the original off-link DNS server was also retained.
+                    if (!newLp.getDnsServers().contains(ipv6Addr(IPV6_OFF_LINK_DNS_SERVER))) {
+                        return false;
+                    }
+                    if (!newLp.hasGlobalIpv6Address()) return false;
+                    // IPv6 privacy, stable privacy, link-local
+                    if (newLp.getLinkAddresses().size() != 3) return false;
+                    for (LinkAddress la : newLp.getLinkAddresses()) {
+                        if (NetworkStackUtils.isIPv6GUA(la)) return false;
+                    }
+                    return true;
+                }));
+
+        // The whole sequence must never have caused a provisioning failure.
+        verify(mCb, never()).onProvisioningFailure(any());
     }
 
     @Test
@@ -5313,7 +5341,6 @@ public abstract class IpClientIntegrationTestCommon {
 
     @ConnectivityDiagnosticsCollector.CollectTcpdumpOnFailure
     @Test
-    @EnableFlags(Flags.FLAG_IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME)
     public void testDhcp6Pd() throws Exception {
         final IpPrefix prefix = new IpPrefix("2001:db8:1::/64");
         prepareDhcp6PdTest();
@@ -5993,7 +6020,7 @@ public abstract class IpClientIntegrationTestCommon {
             if (la.isGlobalPreferred()) {
                 NetlinkUtils.sendRtmDelAddressRequest(params.index, (Inet6Address) la.getAddress(),
                         (short) la.getPrefixLength());
-                verify(mCb, timeout(TEST_TIMEOUT_MS)).onLinkPropertiesChange(argThat(
+                verify(mCb, timeout(TEST_TIMEOUT_MS).atLeastOnce()).onLinkPropertiesChange(argThat(
                         x -> !x.getLinkAddresses().contains(la)
                 ));
             }
@@ -6099,7 +6126,6 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME)
     public void testPopulateLinkAddressLifetime() throws Exception {
         final LinkProperties lp = doDualStackProvisioning();
         final long now = SystemClock.elapsedRealtime();
@@ -6121,7 +6147,6 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME)
     public void testPopulateLinkAddressLifetime_infiniteLeaseDuration() throws Exception {
         final ProvisioningConfiguration cfg = new ProvisioningConfiguration.Builder()
                 .withoutIPv6()
@@ -6145,7 +6170,6 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME)
     public void testPopulateLinkAddressLifetime_minimalLeaseDuration() throws Exception {
         final ProvisioningConfiguration cfg = new ProvisioningConfiguration.Builder()
                 .withoutIPv6()
@@ -6172,7 +6196,6 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME)
     public void testPopulateLinkAddressLifetime_onDhcpRenew() throws Exception {
         final ProvisioningConfiguration cfg = new ProvisioningConfiguration.Builder()
                 .withoutIPv6()
@@ -6201,8 +6224,7 @@ public abstract class IpClientIntegrationTestCommon {
                 TEST_LEASE_DURATION_S, (short) TEST_DEFAULT_MTU,
                 false /* rapidCommit */, null /* captivePortalApiUrl */));
 
-        // Once the IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME_VERSION flag is enabled, the IP
-        // lease will be refreshed as well as the link address lifetime by transiting to
+        // The IP lease will be refreshed as well as the link address lifetime by transiting to
         // ConfiguringInterfaceState, where IpClient sends a new RTM_NEWADDR message to kernel
         // to update the IPv4 address, therefore, we should never see provisioning failure any
         // more.
@@ -6579,7 +6601,6 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @Flag(name = IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION, enabled = true)
     public void testDhcp6PrefixDelegationPreferred() throws Exception {
         prepareDhcp6PrefixDelegationPreferredFlagTests(TEST_PIO_FLAGS_P_SET, false /* hasUlaPio */);
 
@@ -6596,7 +6617,6 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @Flag(name = IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION, enabled = true)
     public void testDhcp6PrefixDelegationPreferred_withoutPFlag() throws Exception {
         prepareDhcp6PrefixDelegationPreferredFlagTests(TEST_PIO_FLAGS_P_UNSET,
                 false /* hasUlaPio */);
@@ -6612,7 +6632,6 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @Flag(name = IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION, enabled = true)
     public void testDhcp6PrefixDelegationPreferred_multiplePiosWithPFlag() throws Exception {
         prepareDhcp6PrefixDelegationPreferredFlagTests(TEST_PIO_FLAGS_P_SET, true /* hasUlaPio */);
 
@@ -6630,7 +6649,6 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @Flag(name = IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION, enabled = true)
     public void testDhcp6PrefixDelegationPreferred_withPFlag_preferredLifetimeBecomesZero()
             throws Exception {
         prepareDhcp6PrefixDelegationPreferredFlagTests(TEST_PIO_FLAGS_P_SET, true /* hasUlaPio */);

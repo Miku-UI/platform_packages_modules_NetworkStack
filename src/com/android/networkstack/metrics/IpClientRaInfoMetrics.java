@@ -16,13 +16,14 @@
 
 package com.android.networkstack.metrics;
 
+import android.annotation.Hide;
+
 /**
  * Class to record the network stack IpClientRaInfo metrics into statsd.
  *
  * This class is not thread-safe, and should always be accessed from the same thread.
- *
- * @hide
  */
+@Hide
 public class IpClientRaInfoMetrics {
     private final IpClientRaInfoReported.Builder mStatsBuilder =
             IpClientRaInfoReported.newBuilder();

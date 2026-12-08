@@ -16,6 +16,7 @@
 
 package android.net;
 
+import android.annotation.Hide;
 import android.content.Context;
 
 import androidx.annotation.NonNull;
@@ -29,8 +30,8 @@ import java.util.function.Consumer;
  * service used to communicate with the ip memory store service in network stack,
  * which is running in the same module.
  * @see IpMemoryStoreService
- * @hide
  */
+@Hide
 public class NetworkStackIpMemoryStore extends IpMemoryStoreClient {
     @NonNull private final IIpMemoryStore mService;
 

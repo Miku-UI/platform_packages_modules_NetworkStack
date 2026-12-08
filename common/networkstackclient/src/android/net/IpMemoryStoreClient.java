@@ -16,6 +16,7 @@
 
 package android.net;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -38,8 +39,8 @@ import java.util.function.Consumer;
 /**
  * service used to communicate with the ip memory store service in network stack,
  * which is running in a separate module.
- * @hide
  */
+@Hide
 public abstract class IpMemoryStoreClient {
     private static final String TAG = IpMemoryStoreClient.class.getSimpleName();
     private final Context mContext;

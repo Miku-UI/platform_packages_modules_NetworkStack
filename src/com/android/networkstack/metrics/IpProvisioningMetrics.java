@@ -18,6 +18,7 @@ package com.android.networkstack.metrics;
 
 import static android.stats.connectivity.Ipv6ProvisioningMode.IPV6_PROV_MODE_UNKNOWN;
 
+import android.annotation.Hide;
 import android.net.util.Stopwatch;
 import android.stats.connectivity.DhcpErrorCode;
 import android.stats.connectivity.DhcpFeature;
@@ -36,8 +37,8 @@ import java.util.Set;
  * 1. Fill in NetworkIpProvisioningReported proto.
  * 2. Write the NetworkIpProvisioningReported proto into statsd.
  * 3. This class is not thread-safe, and should always be accessed from the same thread.
- * @hide
  */
+@Hide
 
 public class IpProvisioningMetrics {
     private static final String TAG = IpProvisioningMetrics.class.getSimpleName();

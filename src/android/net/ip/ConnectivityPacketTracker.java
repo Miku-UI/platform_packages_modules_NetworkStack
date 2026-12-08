@@ -25,6 +25,7 @@ import static android.system.OsConstants.SOCK_RAW;
 
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PRIVATE;
 
+import android.annotation.Hide;
 import android.net.util.ConnectivityPacketSummary;
 import android.os.Handler;
 import android.os.SystemClock;
@@ -65,9 +66,8 @@ import java.util.Objects;
  *     echo -n H3XSTR1NG | sed -e 's/\([0-9A-F][0-9A-F]\)/\1 /g' -e 's/^/000000 /'
  *                       | text2pcap - -
  *                       | tcpdump -n -vv -e -r -
- *
- * @hide
  */
+@Hide
 public class ConnectivityPacketTracker {
     /**
      * Dependencies class for testing.
@@ -152,6 +152,8 @@ public class ConnectivityPacketTracker {
     private boolean mRunning;
     private boolean mCapturing;
     private String mDisplayName;
+    @Nullable
+    private PacketCallback mPacketCallback;
 
     public ConnectivityPacketTracker(
             Handler h,
@@ -190,6 +192,29 @@ public class ConnectivityPacketTracker {
         final String packetPattern = packet.toUpperCase(Locale.ROOT);
         final Integer count = mPacketCache.get(packetPattern);
         return (count != null) ? count : 0;
+    }
+
+    /**
+     * Callback invoked for every packet received on the tracked interface.
+     */
+    public interface PacketCallback {
+        /**
+         * Called for each received packet. Invoked on the handler thread this
+         * tracker was constructed with. {@code recvbuf} is only valid for the
+         * duration of the call; copy it if it needs to be retained. The callback
+         * must not modify the contents of the buffer, as it is passed directly
+         * and mutations will affect subsequent processing.
+         */
+        void onPacketReceived(@NonNull byte[] recvbuf, int length);
+    }
+
+    /**
+     * Sets (or clears, when passed null) the callback invoked for every
+     * received packet. Must be called on the handler thread this tracker was
+     * constructed with.
+     */
+    public void setPacketCallback(@Nullable PacketCallback callback) {
+        mPacketCallback = callback;
     }
 
     public void start(String displayName) {
@@ -240,6 +265,10 @@ public class ConnectivityPacketTracker {
 
         @Override
         protected void handlePacket(byte[] recvbuf, int length) {
+            if (mPacketCallback != null) {
+                mPacketCallback.onPacketReceived(recvbuf, length);
+            }
+
             capturePacket(recvbuf, length);
 
             if (!mTokenBucket.get()) {

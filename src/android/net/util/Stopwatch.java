@@ -16,12 +16,11 @@
 
 package android.net.util;
 
+import android.annotation.Hide;
 import android.os.SystemClock;
 
 
-/**
- * @hide
- */
+@Hide
 public class Stopwatch {
     private long mStartTimeNs;
     private long mStopTimeNs;

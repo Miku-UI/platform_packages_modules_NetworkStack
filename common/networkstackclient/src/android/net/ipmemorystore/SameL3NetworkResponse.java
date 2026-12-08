@@ -16,6 +16,7 @@
 
 package android.net.ipmemorystore;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -29,8 +30,8 @@ import java.util.Objects;
 /**
  * An object representing the answer to a query whether two given L2 networks represent the
  * same L3 network. Parcels as a SameL3NetworkResponseParceled object.
- * @hide
  */
+@Hide
 public class SameL3NetworkResponse {
     @IntDef(prefix = "NETWORK_",
             value = {NETWORK_SAME, NETWORK_DIFFERENT, NETWORK_NEVER_CONNECTED})
@@ -91,7 +92,7 @@ public class SameL3NetworkResponse {
         return confidence > 0.5 ? NETWORK_SAME : NETWORK_DIFFERENT;
     }
 
-    /** @hide */
+    @Hide
     public SameL3NetworkResponse(@NonNull final String l2Key1, @NonNull final String l2Key2,
             final float confidence) {
         this.l2Key1 = l2Key1;

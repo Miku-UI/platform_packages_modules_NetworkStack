@@ -21,6 +21,7 @@ import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ND_OPTION
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_NS_HEADER_LEN;
 import static com.android.net.module.util.NetworkStackConstants.IPV6_HEADER_LEN;
 
+import android.annotation.Hide;
 import android.net.MacAddress;
 
 import androidx.annotation.NonNull;
@@ -39,9 +40,8 @@ import java.nio.ByteBuffer;
 
 /**
  * Defines basic data and operations needed to build and parse Neighbor Solicitation packet.
- *
- * @hide
  */
+@Hide
 public class NeighborSolicitation {
     @NonNull
     public final EthernetHeader ethHdr;

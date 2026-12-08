@@ -28,6 +28,9 @@ public class NetworkStackModuleFlagProvider implements ModuleFlagProvider.FlagPr
         if (Objects.equals(featureName, ModuleFlagProvider.FLAG_NETLINK_NO_TIMEOUTS)) {
             return com.android.networkstack.flags.Flags.netlinkNoTimeout();
         }
+        if (Objects.equals(featureName, ModuleFlagProvider.FLAG_PACKETREADER_NOTHROW)) {
+            return com.android.networkstack.flags.Flags.packetReaderNoThrow();
+        }
         throw new IllegalArgumentException("Unknown feature flag: " + featureName);
     }
 }

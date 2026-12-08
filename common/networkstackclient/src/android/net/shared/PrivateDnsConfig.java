@@ -22,6 +22,7 @@ import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_PROVIDER_
 import static android.net.shared.ParcelableUtil.fromParcelableArray;
 import static android.net.shared.ParcelableUtil.toParcelableArray;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.PrivateDnsConfigParcel;
@@ -30,7 +31,7 @@ import android.text.TextUtils;
 import java.net.InetAddress;
 import java.util.Arrays;
 
-/** @hide */
+@Hide
 public class PrivateDnsConfig {
     // These fields store the private DNS configuration from setting.
     public final int mode;

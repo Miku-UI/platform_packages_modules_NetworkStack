@@ -16,6 +16,7 @@
 
 package android.net.networkstack.aidl.quirks;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 
 import java.util.Objects;
@@ -23,8 +24,8 @@ import java.util.Objects;
 /**
  * An object representing the quirk information results in the IPv6 provisioning loss on the given
  * network. Parcels as a IPv6ProvisioningLossQuirkParcelable object.
- * @hide
  */
+@Hide
 public final class IPv6ProvisioningLossQuirk {
     public final int mDetectionCount;
     public final long mQuirkExpiry;

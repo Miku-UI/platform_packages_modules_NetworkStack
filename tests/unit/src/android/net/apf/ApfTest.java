@@ -34,14 +34,12 @@ import static android.net.apf.BaseApfGenerator.Register.R0;
 import static android.net.apf.BaseApfGenerator.Register.R1;
 import static android.os.PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED;
 import static android.os.PowerManager.ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED;
-import static android.system.OsConstants.AF_UNIX;
 import static android.system.OsConstants.ETH_P_ARP;
 import static android.system.OsConstants.ETH_P_IP;
 import static android.system.OsConstants.ETH_P_IPV6;
 import static android.system.OsConstants.IPPROTO_ICMPV6;
 import static android.system.OsConstants.IPPROTO_IPV6;
 import static android.system.OsConstants.IPPROTO_UDP;
-import static android.system.OsConstants.SOCK_STREAM;
 
 import static com.android.net.module.util.HexDump.hexStringToByteArray;
 import static com.android.net.module.util.HexDump.toHexString;
@@ -50,7 +48,6 @@ import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ECHO_REQU
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
@@ -79,7 +76,6 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.stats.connectivity.NetworkQuirkEvent;
 import android.system.ErrnoException;
-import android.system.Os;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
 import android.util.ArrayMap;
@@ -104,7 +100,6 @@ import com.android.testutils.DevSdkIgnoreRule;
 import com.android.testutils.DevSdkIgnoreRunner;
 import com.android.testutils.HandlerUtils;
 
-import libcore.io.IoUtils;
 import libcore.io.Streams;
 
 import org.junit.After;
@@ -121,11 +116,9 @@ import org.mockito.MockitoAnnotations;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
@@ -179,7 +172,6 @@ public class ApfTest {
     @Mock private ApfFilter.IApfController mApfController;
     @GuardedBy("mApfFilterCreated")
     private final ArrayList<ApfFilter> mApfFilterCreated = new ArrayList<>();
-    private FileDescriptor mWriteSocket;
     private HandlerThread mHandlerThread;
     private Handler mHandler;
     private long mCurrentTimeMs;
@@ -190,10 +182,6 @@ public class ApfTest {
         doReturn(mPowerManager).when(mContext).getSystemService(PowerManager.class);
         doReturn(mApfSessionInfoMetrics).when(mDependencies).getApfSessionInfoMetrics();
         doReturn(mIpClientRaInfoMetrics).when(mDependencies).getIpClientRaInfoMetrics();
-        FileDescriptor readSocket = new FileDescriptor();
-        mWriteSocket = new FileDescriptor();
-        Os.socketpair(AF_UNIX, SOCK_STREAM, 0, mWriteSocket, readSocket);
-        doReturn(readSocket).when(mDependencies).createPacketReaderSocket(anyInt());
         mCurrentTimeMs = SystemClock.elapsedRealtime();
         doReturn(mCurrentTimeMs).when(mDependencies).elapsedRealtime();
         doReturn(true).when(mApfController).installPacketFilter(any(), any());
@@ -225,7 +213,6 @@ public class ApfTest {
 
     @After
     public void tearDown() throws Exception {
-        IoUtils.closeQuietly(mWriteSocket);
         shutdownApfFilters();
         HandlerUtils.waitForIdle(mHandler, TIMEOUT_MS);
         // Clear mocks to prevent from stubs holding instances and cause memory leaks.
@@ -1004,9 +991,8 @@ public class ApfTest {
         assertDataMemoryContents(PASS, gen.generate(), packet, data, expected_data);
     }
 
-    private void pretendPacketReceived(byte[] packet)
-            throws InterruptedIOException, ErrnoException {
-        Os.write(mWriteSocket, packet, 0, packet.length);
+    private void pretendPacketReceived(ApfFilter apfFilter, byte[] packet) {
+        apfFilter.processRawPacket(packet, packet.length);
     }
 
     private ApfFilter getApfFilter(ApfFilter.ApfConfiguration config) {
@@ -1944,7 +1930,7 @@ public class ApfTest {
         byte[] packet = buildLargeRa();
         ApfFilter.Ra ra = apfFilter.new Ra(packet, packet.length);
         String expected = "RA fe80::1234:abcd -> ff02::1 1800s "
-                + "2001:db8:a::/64 600s/300s fd95:d1e:12::/64 86400s/43200s "
+                + "PIO 2001:db8:a::/64 600s/300s PIO fd95:d1e:12::/64 86400s/43200s "
                 + "DNS 7200s 2001:db8:1::1 2001:db8:1::2 "
                 + "RIO 1200s 64:ff9b::/96 RIO 2100s 2000::/3 "
                 + "RIO 2400s ::/0 RIO 1500s 2001:db8:c:d::/64 ";
@@ -1989,21 +1975,21 @@ public class ApfTest {
 
     // Test that when ApfFilter is shown the given packet, it generates a program to filter it
     // for the given lifetime.
-    private byte[] verifyRaLifetime(ByteBuffer packet, int lifetime)
+    private byte[] verifyRaLifetime(ApfFilter apfFilter, ByteBuffer packet, int lifetime)
             throws IOException, ErrnoException {
         // Verify new program generated if ApfFilter witnesses RA
         clearInvocations(mApfController);
-        pretendPacketReceived(packet.array());
+        pretendPacketReceived(apfFilter, packet.array());
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         verifyRaLifetime(program, packet, lifetime);
         return program;
     }
 
-    private void assertInvalidRa(ByteBuffer packet)
+    private void assertInvalidRa(ApfFilter apfFilter, ByteBuffer packet)
             throws IOException, ErrnoException, InterruptedException {
         clearInvocations(mApfController);
-        pretendPacketReceived(packet.array());
+        pretendPacketReceived(apfFilter, packet.array());
         Thread.sleep(NO_CALLBACK_TIMEOUT_MS);
         verify(mApfController, never()).installPacketFilter(any(), any());
     }
@@ -2030,7 +2016,7 @@ public class ApfTest {
         ByteBuffer basePacket = ByteBuffer.wrap(ra.build());
         assertPass(program, basePacket.array());
 
-        verifyRaLifetime(basePacket, ROUTER_LIFETIME);
+        verifyRaLifetime(apfFilter, basePacket, ROUTER_LIFETIME);
 
         ra = new RaPacketBuilder(ROUTER_LIFETIME);
         // Check that changes are ignored in every byte of the flow label.
@@ -2042,7 +2028,7 @@ public class ApfTest {
         ra = new RaPacketBuilder(ROUTER_LIFETIME);
         ra.addZeroLengthOption();
         ByteBuffer zeroLengthOptionPacket = ByteBuffer.wrap(ra.build());
-        assertInvalidRa(zeroLengthOptionPacket);
+        assertInvalidRa(apfFilter, zeroLengthOptionPacket);
 
         // Generate several RAs with different options and lifetimes, and verify when
         // ApfFilter is shown these packets, it generates programs to filter them for the
@@ -2050,23 +2036,23 @@ public class ApfTest {
         ra = new RaPacketBuilder(ROUTER_LIFETIME);
         ra.addPioOption(PREFIX_VALID_LIFETIME, PREFIX_PREFERRED_LIFETIME, "2001:db8::/64");
         ByteBuffer prefixOptionPacket = ByteBuffer.wrap(ra.build());
-        verifyRaLifetime(prefixOptionPacket, PREFIX_PREFERRED_LIFETIME);
+        verifyRaLifetime(apfFilter, prefixOptionPacket, PREFIX_PREFERRED_LIFETIME);
 
         ra = new RaPacketBuilder(ROUTER_LIFETIME);
         ra.addRdnssOption(RDNSS_LIFETIME, "2001:4860:4860::8888", "2001:4860:4860::8844");
         ByteBuffer rdnssOptionPacket = ByteBuffer.wrap(ra.build());
-        verifyRaLifetime(rdnssOptionPacket, RDNSS_LIFETIME);
+        verifyRaLifetime(apfFilter, rdnssOptionPacket, RDNSS_LIFETIME);
 
         final int lowLifetime = 60;
         ra = new RaPacketBuilder(ROUTER_LIFETIME);
         ra.addRdnssOption(lowLifetime, "2620:fe::9");
         ByteBuffer lowLifetimeRdnssOptionPacket = ByteBuffer.wrap(ra.build());
-        verifyRaLifetime(lowLifetimeRdnssOptionPacket, ROUTER_LIFETIME);
+        verifyRaLifetime(apfFilter, lowLifetimeRdnssOptionPacket, ROUTER_LIFETIME);
 
         ra = new RaPacketBuilder(ROUTER_LIFETIME);
         ra.addRioOption(ROUTE_LIFETIME, "64:ff9b::/96");
         ByteBuffer routeInfoOptionPacket = ByteBuffer.wrap(ra.build());
-        program = verifyRaLifetime(routeInfoOptionPacket, ROUTE_LIFETIME);
+        program = verifyRaLifetime(apfFilter, routeInfoOptionPacket, ROUTE_LIFETIME);
 
         // Check that RIOs differing only in the first 4 bytes are different.
         ra = new RaPacketBuilder(ROUTER_LIFETIME);
@@ -2077,10 +2063,10 @@ public class ApfTest {
         ra = new RaPacketBuilder(ROUTER_LIFETIME);
         ra.addDnsslOption(DNSSL_LIFETIME, "test.example.com", "one.more.example.com");
         ByteBuffer dnsslOptionPacket = ByteBuffer.wrap(ra.build());
-        verifyRaLifetime(dnsslOptionPacket, ROUTER_LIFETIME);
+        verifyRaLifetime(apfFilter, dnsslOptionPacket, ROUTER_LIFETIME);
 
         ByteBuffer largeRaPacket = ByteBuffer.wrap(buildLargeRa());
-        program = verifyRaLifetime(largeRaPacket, 300);
+        program = verifyRaLifetime(apfFilter, largeRaPacket, 300);
 
         // Verify that current program filters all the RAs (note: ApfFilter.MAX_RAS == 10).
         verifyRaLifetime(program, basePacket, ROUTER_LIFETIME);
@@ -2114,7 +2100,7 @@ public class ApfTest {
         assertPass(program, raPacket);
 
         // Assume apf is shown the given RA, it generates program to filter it.
-        pretendPacketReceived(raPacket);
+        pretendPacketReceived(apfFilter, raPacket);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         assertDrop(program, raPacket);
 
@@ -2148,7 +2134,7 @@ public class ApfTest {
         // Verify that when the program is generated and installed some time after RA is last seen
         // it should be installed with the correct remaining lifetime.
         ByteBuffer basePacket = ByteBuffer.wrap(new RaPacketBuilder(routerLifetime).build());
-        verifyRaLifetime(basePacket, routerLifetime);
+        verifyRaLifetime(apfFilter, basePacket, routerLifetime);
 
         mCurrentTimeMs += timePassedSeconds * DateUtils.SECOND_IN_MILLIS;
         doReturn(mCurrentTimeMs).when(mDependencies).elapsedRealtime();
@@ -2251,7 +2237,7 @@ public class ApfTest {
 
         // Create an RA and build an APF program
         byte[] ra = new RaPacketBuilder(1800 /* router lifetime */).build();
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
@@ -2260,7 +2246,7 @@ public class ApfTest {
         assertPass(program, ra);
 
         // update program with the new RA
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
         // assert program was updated and new lifetimes were taken into account.
@@ -2323,7 +2309,7 @@ public class ApfTest {
             final byte[] ra = hexStringToByteArray(
                     String.format(packetStringFmt, lifetime + lifetime));
             // feed the RA into APF and generate the filter, the filter shouldn't crash.
-            pretendPacketReceived(ra);
+            pretendPacketReceived(apfFilter, ra);
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         }
     }
@@ -2343,7 +2329,7 @@ public class ApfTest {
                 .addPioOption(1800 /*valid*/, 0 /*preferred*/, "2001:db8::/64")
                 .build();
 
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
@@ -2372,7 +2358,7 @@ public class ApfTest {
                 .addPioOption(1800 /*valid*/, 100 /*preferred*/, "2001:db8::/64")
                 .build();
 
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
@@ -2406,7 +2392,7 @@ public class ApfTest {
         // Create an initial RA and build an APF program
         byte[] ra = new RaPacketBuilder(0 /* router lifetime */).build();
 
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
@@ -2435,7 +2421,7 @@ public class ApfTest {
         // Create an initial RA and build an APF program
         byte[] ra = new RaPacketBuilder(100 /* router lifetime */).build();
 
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
@@ -2472,7 +2458,7 @@ public class ApfTest {
         // Create an initial RA and build an APF program
         byte[] ra = new RaPacketBuilder(200 /* router lifetime */).build();
 
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
@@ -2505,7 +2491,7 @@ public class ApfTest {
         // Create an initial RA and build an APF program
         byte[] ra = new RaPacketBuilder(1800 /* router lifetime */).build();
 
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
@@ -2543,7 +2529,7 @@ public class ApfTest {
 
         // Create an initial RA and build an APF program
         byte[] ra = new RaPacketBuilder(1800 /* router lifetime */).build();
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         byte[] program =
             ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
@@ -2553,37 +2539,37 @@ public class ApfTest {
         // updated RA is passed, repeated RA is dropped after program update.
         ra = new RaPacketBuilder(599 /* router lifetime */).build();
         assertPass(program, ra);
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         assertDrop(program, ra);
 
         ra = new RaPacketBuilder(180 /* router lifetime */).build();
         assertPass(program, ra);
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         assertDrop(program, ra);
 
         ra = new RaPacketBuilder(0 /* router lifetime */).build();
         assertPass(program, ra);
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         assertDrop(program, ra);
 
         ra = new RaPacketBuilder(180 /* router lifetime */).build();
         assertPass(program, ra);
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         assertDrop(program, ra);
 
         ra = new RaPacketBuilder(599 /* router lifetime */).build();
         assertPass(program, ra);
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         assertDrop(program, ra);
 
         ra = new RaPacketBuilder(1800 /* router lifetime */).build();
         assertPass(program, ra);
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         assertDrop(program, ra);
     }
@@ -2666,7 +2652,7 @@ public class ApfTest {
         expectedData[totalPacketsCounterIdx + 3] += 1;
         expectedData[passedRaCounterIdx + 3] += 1;
         assertDataMemoryContentsIgnoreVersion(PASS, program, ra, data, expectedData);
-        pretendPacketReceived(ra);
+        pretendPacketReceived(apfFilter, ra);
         program = ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
         maxProgramSize = Math.max(maxProgramSize, program.length);
         numProgramUpdated++;
@@ -2692,7 +2678,6 @@ public class ApfTest {
         // Write metrics data to statsd pipeline when shutdown.
         doReturn(startTimeMs + durationTimeMs).when(mDependencies).elapsedRealtime();
         mHandler.post(apfFilter::shutdown);
-        IoUtils.closeQuietly(mWriteSocket);
         HandlerUtils.waitForIdle(mHandler, TIMEOUT_MS);
         verify(mApfSessionInfoMetrics).setVersion(4);
         verify(mApfSessionInfoMetrics).setMemorySize(4096);
@@ -2763,26 +2748,25 @@ public class ApfTest {
 
         // Inject RA packets. Calling assertProgramUpdateAndGet()/assertNoProgramUpdate() is to make
         // sure that the RA packet has been processed.
-        pretendPacketReceived(ra1.build());
+        pretendPacketReceived(apfFilter, ra1.build());
         ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
-        pretendPacketReceived(ra2.build());
+        pretendPacketReceived(apfFilter, ra2.build());
         ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
-        pretendPacketReceived(raInvalid.build());
+        pretendPacketReceived(apfFilter, raInvalid.build());
         Thread.sleep(NO_CALLBACK_TIMEOUT_MS);
         verify(mApfController, never()).installPacketFilter(any(), any());
-        pretendPacketReceived(raZeroRouterLifetime.build());
+        pretendPacketReceived(apfFilter, raZeroRouterLifetime.build());
         ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
-        pretendPacketReceived(raZeroPioValidLifetime.build());
+        pretendPacketReceived(apfFilter, raZeroPioValidLifetime.build());
         ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
-        pretendPacketReceived(raZeroRdnssLifetime.build());
+        pretendPacketReceived(apfFilter, raZeroRdnssLifetime.build());
         ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
-        pretendPacketReceived(raZeroRioRouteLifetime.build());
+        pretendPacketReceived(apfFilter, raZeroRioRouteLifetime.build());
         ApfTestHelpers.consumeInstalledProgram(mApfController, 1 /* installCnt */);
 
         // Write metrics data to statsd pipeline when shutdown.
         doReturn(startTimeMs + durationTimeMs).when(mDependencies).elapsedRealtime();
         mHandler.post(apfFilter::shutdown);
-        IoUtils.closeQuietly(mWriteSocket);
         HandlerUtils.waitForIdle(mHandler, TIMEOUT_MS);
 
         // Verify each metric fields in IpClientRaInfoMetrics.

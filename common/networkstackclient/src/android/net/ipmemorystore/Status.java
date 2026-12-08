@@ -16,6 +16,7 @@
 
 package android.net.ipmemorystore;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -23,8 +24,8 @@ import com.android.internal.annotations.VisibleForTesting;
 /**
  * A parcelable status representing the result of an operation.
  * Parcels as StatusParceled.
- * @hide
  */
+@Hide
 public class Status {
     public static final int SUCCESS = 0;
 

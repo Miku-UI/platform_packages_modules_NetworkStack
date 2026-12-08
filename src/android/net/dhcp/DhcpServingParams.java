@@ -24,6 +24,7 @@ import static com.android.net.module.util.NetworkStackConstants.IPV4_MIN_MTU;
 
 import static java.lang.Integer.toUnsignedLong;
 
+import android.annotation.Hide;
 import android.annotation.SuppressLint;
 import android.net.IpPrefix;
 import android.net.LinkAddress;
@@ -44,8 +45,8 @@ import java.util.Set;
  * Parameters used by the DhcpServer to serve requests.
  *
  * <p>Instances are immutable. Use {@link DhcpServingParams.Builder} to instantiate.
- * @hide
  */
+@Hide
 public class DhcpServingParams {
     public static final int MTU_UNSET = 0;
     public static final int MIN_PREFIX_LENGTH = 16;

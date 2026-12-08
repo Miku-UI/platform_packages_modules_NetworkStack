@@ -16,10 +16,12 @@
 
 package com.android.networkstack.ipmemorystore;
 
+import android.annotation.Hide;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-/** @hide */
+@Hide
 public final class Utils {
     /** Pretty print */
     public static String byteArrayToString(@Nullable final byte[] data) {

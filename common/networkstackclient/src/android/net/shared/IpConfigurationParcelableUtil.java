@@ -16,6 +16,7 @@
 
 package android.net.shared;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.net.InetAddresses;
 
@@ -24,8 +25,8 @@ import java.net.InetAddress;
 /**
  * Collection of utility methods to convert to and from stable AIDL parcelables for IpClient
  * configuration classes.
- * @hide
  */
+@Hide
 public final class IpConfigurationParcelableUtil {
 
     /**

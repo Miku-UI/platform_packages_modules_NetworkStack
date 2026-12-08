@@ -16,6 +16,7 @@
 
 package com.android.networkstack.metrics;
 
+import android.annotation.Hide;
 import android.stats.connectivity.IpType;
 import android.stats.connectivity.NudEventType;
 import android.stats.connectivity.NudNeighborType;
@@ -24,9 +25,8 @@ import android.stats.connectivity.NudNeighborType;
  * Class to record the network stack IpReachabilityMonitor metrics into statsd.
  *
  * This class is not thread-safe, and should always be accessed from the same thread.
- *
- * @hide
  */
+@Hide
 public class IpReachabilityMonitorMetrics {
     private final NetworkIpReachabilityMonitorReported.Builder mStatsBuilder =
             NetworkIpReachabilityMonitorReported.newBuilder();

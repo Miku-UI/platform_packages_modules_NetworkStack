@@ -21,7 +21,6 @@ import android.net.TetheringManager
 import android.system.Os
 import com.android.dx.mockito.inline.extended.ExtendedMockito
 import com.android.net.module.util.HexDump
-import com.android.testutils.DevSdkIgnoreRule
 import com.android.testutils.DevSdkIgnoreRunner
 import java.io.FileDescriptor
 import java.net.NetworkInterface
@@ -29,7 +28,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import org.junit.After
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
@@ -45,8 +43,6 @@ import org.mockito.quality.Strictness
 
 @RunWith(DevSdkIgnoreRunner::class)
 class RawSocketUtilsTest {
-    @get:Rule
-    val ignoreRule = DevSdkIgnoreRule()
     companion object {
         private const val TEST_IFINDEX = 123
         private const val TEST_IFACENAME = "wlan0"

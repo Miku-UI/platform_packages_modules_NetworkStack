@@ -19,6 +19,7 @@ package android.net.dhcp;
 import static com.android.net.module.util.NetworkStackConstants.IPV4_ADDR_ALL;
 import static com.android.net.module.util.NetworkStackConstants.IPV4_ADDR_ANY;
 
+import android.annotation.Hide;
 import android.net.DhcpResults;
 import android.net.LinkAddress;
 import android.net.metrics.DhcpErrorEvent;
@@ -50,9 +51,8 @@ import java.util.List;
  * Defines basic data and operations needed to build and use packets for the
  * DHCP protocol.  Subclasses create the specific packets used at each
  * stage of the negotiation.
- *
- * @hide
  */
+@Hide
 public abstract class DhcpPacket {
     protected static final String TAG = "DhcpPacket";
 

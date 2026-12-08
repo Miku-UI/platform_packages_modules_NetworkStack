@@ -27,7 +27,6 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 /**
  * Result of calling isCaptivePortal().
- * @hide
  */
 public class CaptivePortalProbeResult {
     public static final int SUCCESS_CODE = 204;
@@ -37,9 +36,6 @@ public class CaptivePortalProbeResult {
     // response codes. Besides the default http response code of probe result is set as 599 in
     // NetworkMonitor#sendParallelHttpProbes(), so response code will be set as -1 only when
     // NetworkMonitor detects partial connectivity.
-    /**
-     * @hide
-     */
     public static final int PARTIAL_CODE = -1;
 
     // DNS response with private IP on the probe URL suggests that the network, especially Wi-Fi

@@ -16,14 +16,15 @@
 
 package com.android.networkstack.metrics;
 
+import android.annotation.Hide;
 import android.stats.connectivity.NetworkQuirkEvent;
 
 import androidx.annotation.VisibleForTesting;
 
 /**
  * Class to record the network Quirk event into statsd.
- * @hide
  */
+@Hide
 public class NetworkQuirkMetrics {
     private final Dependencies mDependencies;
     private final NetworkStackQuirkReported.Builder mStatsBuilder =

@@ -144,8 +144,9 @@ class IpClientRootTest : IpClientIntegrationTestCommon() {
                 // This may not be called if the test process is terminated before completing,
                 // however this is fine as the test UID is only usable on userdebug builds, and
                 // the system does not reuse UIDs across apps until reboot.
-                automation.executeShellCommand("su root service call network_stack " +
-                        "$ALLOW_TEST_UID_INDEX i32 -1")
+                automation.executeShellCommand(
+                    "su root service call network_stack $ALLOW_TEST_UID_INDEX i32 -1"
+                )
             } finally {
                 automation.dropShellPermissionIdentity()
             }
@@ -199,7 +200,7 @@ class IpClientRootTest : IpClientIntegrationTestCommon() {
     @After
     fun tearDownIpMemoryStore() {
         if (testSkipped()) return
-        val latch = CountDownLatch(1)
+        val latch = CountDownLatch(2)
 
         // Delete the IpMemoryStore entry corresponding to TEST_L2KEY, make sure each test starts
         // from a clean state.
@@ -249,7 +250,8 @@ class IpClientRootTest : IpClientIntegrationTestCommon() {
             }
             DeviceConfig.setProperty(
                 DeviceConfig.NAMESPACE_CONNECTIVITY,
-                (name)!!, value,
+                (name)!!,
+                value,
                 false /* makeDefault */
             )
         } finally {
@@ -269,8 +271,10 @@ class IpClientRootTest : IpClientIntegrationTestCommon() {
             for (key in mOriginalPropertyValues.keys) {
                 if (key == null) continue
                 DeviceConfig.setProperty(
-                    DeviceConfig.NAMESPACE_CONNECTIVITY, key,
-                    mOriginalPropertyValues[key], false /* makeDefault */
+                    DeviceConfig.NAMESPACE_CONNECTIVITY,
+                    key,
+                    mOriginalPropertyValues[key],
+                    false /* makeDefault */
                 )
             }
         } finally {
@@ -334,11 +338,11 @@ class IpClientRootTest : IpClientIntegrationTestCommon() {
     }
 
     override fun storeNetworkAttributes(l2Key: String, na: NetworkAttributes) {
-        mStore.storeNetworkAttributes(l2Key, na, null /* listener */)
+        mStore.storeNetworkAttributes(l2Key, na, null)
     }
 
     override fun storeNetworkEvent(cluster: String, now: Long, expiry: Long, eventType: Int) {
-        mStore.storeNetworkEvent(cluster, now, expiry, eventType, null /* listener */)
+        mStore.storeNetworkEvent(cluster, now, expiry, eventType, null)
     }
 
     override fun getStoredNetworkEventCount(

@@ -26,6 +26,7 @@ import static android.net.NetworkCapabilities.TRANSPORT_WIFI_AWARE;
 
 import static java.lang.System.currentTimeMillis;
 
+import android.annotation.Hide;
 import android.net.CaptivePortalData;
 import android.net.INetworkMonitor;
 import android.net.NetworkCapabilities;
@@ -46,8 +47,8 @@ import com.android.net.module.util.ConnectivityUtils;
  * Class to record the network validation into statsd.
  * 1. Fill in NetworkValidationReported proto.
  * 2. Write the NetworkValidationReported proto into statsd.
- * @hide
  */
+@Hide
 
 public class NetworkValidationMetrics {
     private final NetworkValidationReported.Builder mStatsBuilder =

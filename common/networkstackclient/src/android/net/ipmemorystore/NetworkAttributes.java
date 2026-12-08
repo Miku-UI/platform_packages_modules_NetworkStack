@@ -16,6 +16,7 @@
 
 package android.net.ipmemorystore;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.networkstack.aidl.quirks.IPv6ProvisioningLossQuirk;
@@ -33,8 +34,8 @@ import java.util.StringJoiner;
 
 /**
  * A POD object to represent attributes of a single L2 network entry.
- * @hide
  */
+@Hide
 public class NetworkAttributes {
     private static final boolean DBG = true;
 
@@ -93,7 +94,8 @@ public class NetworkAttributes {
 
     // The sum of all weights in this class. Tests ensure that this stays equal to the total of
     // all weights.
-    /** @hide */
+
+    @Hide
     @VisibleForTesting
     public static final float TOTAL_WEIGHT = WEIGHT_ASSIGNEDV4ADDR
             + WEIGHT_ASSIGNEDV4ADDREXPIRY
@@ -102,7 +104,7 @@ public class NetworkAttributes {
             + WEIGHT_MTU
             + WEIGHT_V6PROVLOSSQUIRK;
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public NetworkAttributes(
             @Nullable final Inet4Address assignedV4Address,
@@ -197,7 +199,7 @@ public class NetworkAttributes {
         return Objects.equals(o1, o2) ? weight : 0f;
     }
 
-    /** @hide */
+    @Hide
     public float getNetworkGroupSamenessConfidence(@NonNull final NetworkAttributes o) {
         // TODO: Remove the useless comparison for members which are associated with 0 weight.
         final float samenessScore =
@@ -222,7 +224,7 @@ public class NetworkAttributes {
         }
     }
 
-    /** @hide */
+    @Hide
     public static class Builder {
         @Nullable
         private Inet4Address mAssignedAddress;
@@ -338,7 +340,7 @@ public class NetworkAttributes {
         }
     }
 
-    /** @hide */
+    @Hide
     public boolean isEmpty() {
         return (null == assignedV4Address) && (null == assignedV4AddressExpiry)
                 && (null == cluster) && (null == dnsAddresses) && (null == mtu)

@@ -24,6 +24,7 @@ import static android.net.metrics.IpReachabilityEvent.PROVISIONING_LOST_ORGANIC;
 import static com.android.networkstack.util.NetworkStackUtils.IP_REACHABILITY_IGNORE_ORGANIC_NUD_FAILURE_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.IP_REACHABILITY_ROUTER_MAC_CHANGE_FAILURE_ONLY_AFTER_ROAM_VERSION;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.IIpMemoryStore;
@@ -146,9 +147,8 @@ import java.util.Set;
  *          reconnect afresh.
  *
  * Accessing an instance of this class from multiple threads is NOT safe.
- *
- * @hide
  */
+@Hide
 public class IpReachabilityMonitor {
     private static final String TAG = "IpReachabilityMonitor";
     private static final boolean DBG = Log.isLoggable(TAG, Log.DEBUG);
@@ -173,6 +173,11 @@ public class IpReachabilityMonitor {
          * TODO: refactor to something like notifyProvisioningLost(String msg).
          */
         void notifyLost(String logMsg, NudEventType type);
+
+        /**
+         * Called when a neighbor event is received from IpNeighborMonitor.
+         */
+        default void onNeighborEvent(@NonNull NeighborEvent event) {}
     }
 
     /**
@@ -285,6 +290,9 @@ public class IpReachabilityMonitor {
         mIpNeighborMonitor = dependencies.makeIpNeighborMonitor(h, mLog,
                 (NeighborEvent event) -> {
                     if (mInterfaceParams.index != event.ifindex) return;
+                    if (mCallback != null) {
+                        mCallback.onNeighborEvent(event);
+                    }
                     if (!mNeighborWatchList.containsKey(event.ip)) return;
 
                     final NeighborEvent prev = mNeighborWatchList.put(event.ip, event);

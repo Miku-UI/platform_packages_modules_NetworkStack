@@ -33,6 +33,8 @@
          permissions added would cause crashes on startup unless they are also added to the
          privileged permissions allowlist for that package. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- TODO(b/542608092): remove this permission once tests have appop loopback permission -->
+    <uses-permission android:name="android.permission.USE_LOOPBACK_INTERFACE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -54,7 +56,8 @@
     <application
         android:extractNativeLibs="false"
         android:persistent="true"
-        android:process="com.android.networkstack.process">
+        android:process="com.android.networkstack.process"
+        android:networkSecurityConfig="@xml/network_security_config">
         <service android:name="com.android.server.NetworkStackService"
                  android:exported="true"
                  android:permission="android.permission.MAINLINE_NETWORK_STACK">

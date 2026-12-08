@@ -145,6 +145,7 @@ import static android.stats.connectivity.CounterName.CN_PASSED_TRANSMIT_FAILURE;
 import static android.stats.connectivity.CounterName.CN_TOTAL_PACKETS;
 import static android.stats.connectivity.CounterName.CN_UNKNOWN;
 
+import android.annotation.Hide;
 import android.net.apf.ApfCounterTracker.Counter;
 import android.stats.connectivity.CounterName;
 
@@ -157,9 +158,8 @@ import java.util.Map;
  * Class to record the network stack ApfSessionInfo metrics into statsd.
  *
  * This class is not thread-safe, and should always be accessed from the same thread.
- *
- * @hide
  */
+@Hide
 public class ApfSessionInfoMetrics {
     private static final EnumMap<Counter, CounterName> apfCounterMetricsMap = new EnumMap<>(
             Map.ofEntries(

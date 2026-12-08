@@ -21,6 +21,8 @@ import static android.os.Build.VERSION.CODENAME;
 import static android.system.OsConstants.IFA_F_DEPRECATED;
 import static android.system.OsConstants.IFA_F_TENTATIVE;
 
+import static com.android.net.module.util.Inet4AddressUtils.inet4AddressToIntHTH;
+
 import android.content.Context;
 import android.net.IpPrefix;
 import android.net.LinkAddress;
@@ -216,18 +218,6 @@ public class NetworkStackUtils {
             "networkmonitor_use_capport_data_in_fallback";
 
     /**
-     * Experiment flag to support parsing PIO P flag(DHCPv6-PD preferred).
-     */
-    public static final String IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION =
-            "ipclient_dhcpv6_pd_preferred_flag_version";
-
-    /**
-     * Experiment flag to replace INetd usage with netlink in IpClient.
-     */
-    public static final String IPCLIENT_REPLACE_NETD_WITH_NETLINK_VERSION =
-            "ipclient_replace_netd_with_netlink_version";
-
-    /**
      * Experiment flag to enable Discovery of Designated Resolvers (DDR).
      * This flag requires networkmonitor_async_privdns_resolution flag.
      */
@@ -238,30 +228,6 @@ public class NetworkStackUtils {
      */
     public static final String IP_REACHABILITY_IGNORE_NUD_FAILURE_VERSION =
             "ip_reachability_ignore_nud_failure_version";
-
-    /**
-     * Experiment flag to enable the feature of handle IPv4 ping offload in Apf.
-     */
-    public static final String APF_HANDLE_PING4_OFFLOAD_VERSION =
-            "apf_handle_ping_offload_version";
-
-    /**
-     * Experiment flag to enable the feature of handle IPv6 ping offload in Apf.
-     */
-    public static final String APF_HANDLE_PING6_OFFLOAD_VERSION =
-            "apf_handle_ping6_offload_version";
-
-    /**
-     * Experiment flag to enable the feature of handle IGMP offload in Apf.
-     */
-    public static final String APF_HANDLE_IGMP_OFFLOAD_VERSION =
-            "apf_handle_igmp_offload_version";
-
-    /**
-     * Experiment flag to enable the feature of handle MLD offload in Apf.
-     */
-    public static final String APF_HANDLE_MLD_OFFLOAD_VERSION =
-            "apf_handle_mld_offload_version";
 
     /**** BEGIN Feature Kill Switch Flags ****/
 
@@ -513,19 +479,52 @@ public class NetworkStackUtils {
      *         RAM size (upper 32-bit), or -1 if not supported.
      */
     public static native long getApfCapabilities(@NonNull String ifName)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
 
     /**
      * Install APF program on the specified interface through Non-HAL API.
      */
     public static native void installPacketFilter(@NonNull String ifName, @NonNull byte[] filter)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
 
     /**
      * Read the APF RAM from the specified interface through Non-HAL API.
      */
     public static native boolean readPacketFilterRam(@NonNull String ifName, @NonNull byte[] output)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
+
+    /**
+     * Set APF fast path on the specified interface through Non-HAL API.
+     *
+     * @param ifName the interface name.
+     * @param ucastMac the unicast MAC address (6 bytes), or null to use device default.
+     * @param vlanTag the VLAN tag filtering (-1 to disable).
+     * @param ucastAddr4 the unicast IPv4 address, or 0 to disable.
+     * @param enableIpv6Fastpath whether IPv6 fast path is enabled.
+     */
+    private static native void setFastPath(
+            @NonNull String ifName,
+            @NonNull byte[] ucastMac,
+            short vlanTag,
+            int ucastAddr4,
+            boolean enableIpv6Fastpath) throws ErrnoException, java.io.IOException;
+
+    /**
+     * Set APF fast path on the specified interface through Non-HAL API.
+     */
+    public static void setFastPath(
+            @NonNull String ifName,
+            @NonNull MacAddress ucastMac,
+            short vlanTag,
+            @NonNull Inet4Address ucastAddr4,
+            boolean enableIpv6Fastpath) throws ErrnoException, java.io.IOException {
+        setFastPath(
+                ifName,
+                ucastMac.toByteArray(),
+                vlanTag,
+                inet4AddressToIntHTH(ucastAddr4),
+                enableIpv6Fastpath);
+    }
 
     /**
      * Add an entry into the ARP cache.

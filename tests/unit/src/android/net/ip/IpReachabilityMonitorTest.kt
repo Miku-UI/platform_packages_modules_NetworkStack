@@ -47,7 +47,6 @@ import android.stats.connectivity.NudNeighborType
 import android.stats.connectivity.NudNeighborType.NUD_NEIGHBOR_BOTH
 import android.stats.connectivity.NudNeighborType.NUD_NEIGHBOR_DNS
 import android.stats.connectivity.NudNeighborType.NUD_NEIGHBOR_GATEWAY
-import android.system.ErrnoException
 import android.system.OsConstants.EAGAIN
 import androidx.test.filters.SmallTest
 import androidx.test.runner.AndroidJUnit4
@@ -251,7 +250,7 @@ class IpReachabilityMonitorTest {
         }
 
         override fun readPacket(fd: FileDescriptor, packetBuffer: ByteArray): Int {
-            val packet = pendingPackets.poll() ?: throw ErrnoException("No pending packet", EAGAIN)
+            val packet = pendingPackets.poll() ?: return -EAGAIN
             if (packet.size > packetBuffer.size) {
                 fail("Buffer (${packetBuffer.size}) is too small for packet (${packet.size})")
             }
@@ -341,6 +340,14 @@ class IpReachabilityMonitorTest {
             anyString(),
             eq(NUD_ORGANIC_FAILED_CRITICAL)
         )
+    }
+
+    @Test
+    fun testOnNeighborEvent_callbackInvoked() {
+        neighborMonitor.enqueuePacket(makeNewNeighMessage(TEST_IPV4_DNS, NUD_REACHABLE))
+        handlerThread.waitForIdle(TEST_TIMEOUT_MS)
+
+        verify(callback, timeout(TEST_TIMEOUT_MS)).onNeighborEvent(any())
     }
 
     // Given the flag which ignores the NUD failure from the neighbor that is never reachable

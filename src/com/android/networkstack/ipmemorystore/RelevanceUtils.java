@@ -16,14 +16,15 @@
 
 package com.android.networkstack.ipmemorystore;
 
+import android.annotation.Hide;
+
 import com.android.internal.annotations.VisibleForTesting;
 
 /**
  * A class containing the logic around the relevance value for
  * IP Memory Store.
- *
- * @hide
  */
+@Hide
 public final class RelevanceUtils {
     /**
      * The relevance is a decaying value that gets lower and lower until it

@@ -18,6 +18,7 @@ package android.net.dhcp;
 
 import static com.android.net.module.util.Inet4AddressUtils.inet4AddressToIntHTH;
 
+import android.annotation.Hide;
 import android.net.MacAddress;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -33,8 +34,8 @@ import java.util.Objects;
 
 /**
  * An IPv4 address assignment done through DHCPv4.
- * @hide
  */
+@Hide
 public class DhcpLease {
     public static final long EXPIRATION_NEVER = Long.MAX_VALUE;
     public static final String HOSTNAME_NONE = null;

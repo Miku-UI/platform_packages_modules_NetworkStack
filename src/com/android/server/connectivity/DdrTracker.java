@@ -66,7 +66,7 @@ import java.util.concurrent.Executor;
  *    callback onSvcbLookupComplete() will be executed. The execution thread must be the same
  *    as the thread mentioned in 1.
  */
-class DdrTracker {
+public class DdrTracker {
     private static final String TAG = "DDR";
     private static final boolean DBG  = true;
 
@@ -89,7 +89,7 @@ class DdrTracker {
     @VisibleForTesting
     static final int FLAG_TRY_ALL_SERVERS = 1 << 31;
 
-    interface Callback {
+    public interface Callback {
         /**
          * Called on a given execution thread `mExecutor` when a SVCB lookup finishes, unless
          * the lookup result is stale.
@@ -136,7 +136,7 @@ class DdrTracker {
 
     private final SharedLog mValidationLogs;
 
-    DdrTracker(@NonNull Network cleartextDnsNetwork, @NonNull DnsResolver dnsResolver,
+    public DdrTracker(@NonNull Network cleartextDnsNetwork, @NonNull DnsResolver dnsResolver,
             @NonNull Executor executor, @NonNull Callback callback, SharedLog validationLog) {
         mCleartextDnsNetwork = cleartextDnsNetwork;
         mDnsResolver = dnsResolver;
@@ -156,7 +156,7 @@ class DdrTracker {
      * the DnsInfo and returns true; otherwise, the DnsInfo remains the same and this function
      * returns false.
      */
-    boolean notifyPrivateDnsSettingsChanged(@NonNull PrivateDnsConfig cfg) {
+    public boolean notifyPrivateDnsSettingsChanged(@NonNull PrivateDnsConfig cfg) {
         if (mDnsInfo.cfg.areSettingsSameAs(cfg)) return false;
 
         ++mTokenId;
@@ -175,7 +175,7 @@ class DdrTracker {
      * a DNS server. Therefore, the DNS response from the first DNS server that supports DDR
      * determines the DDR result.
      */
-    boolean notifyLinkPropertiesChanged(@NonNull LinkProperties lp) {
+    public boolean notifyLinkPropertiesChanged(@NonNull LinkProperties lp) {
         final List<InetAddress> servers = lp.getDnsServers();
 
         if (servers.equals(getDnsServers())) return false;
@@ -185,12 +185,20 @@ class DdrTracker {
         return true;
     }
 
-    void setStrictModeHostnameResolutionResult(@NonNull InetAddress[] ips) {
+    /**
+     * Sets the resolution result of the strict mode private DNS hostname.
+     *
+     * @param ips The IP addresses resolved for the strict mode hostname.
+     */
+    public void setStrictModeHostnameResolutionResult(@NonNull InetAddress[] ips) {
         resetStrictModeHostnameResolutionResult();
         mDotServers.addAll(Arrays.asList(ips));
     }
 
-    void resetStrictModeHostnameResolutionResult() {
+    /**
+     * Resets the resolution result of the strict mode private DNS hostname.
+     */
+    public void resetStrictModeHostnameResolutionResult() {
         mDotServers.clear();
     }
 
@@ -239,7 +247,7 @@ class DdrTracker {
     }
 
     /** Performs a DNS SVCB Lookup asynchronously. */
-    void startSvcbLookup() {
+    public void startSvcbLookup() {
         if (getPrivateDnsMode() == PRIVATE_DNS_MODE_OFF) {
             // Ensure getResultForReporting returns reasonable results.
             mLatestSvcbPacket = null;
@@ -388,7 +396,7 @@ class DdrTracker {
      * DoT+DoH, or even no servers.
      */
     @NonNull
-    PrivateDnsConfig getResultForReporting() {
+    public PrivateDnsConfig getResultForReporting() {
         final String strictModeHostname = getStrictModeHostname();
         final InetAddress[] dotIps = toArray(mDotServers);
         final PrivateDnsConfig candidateResultWithDotOnly =

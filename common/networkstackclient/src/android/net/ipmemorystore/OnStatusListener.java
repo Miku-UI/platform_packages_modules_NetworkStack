@@ -16,13 +16,14 @@
 
 package android.net.ipmemorystore;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
 /**
  * A listener for the IpMemoryStore to return a status to a client.
- * @hide
  */
+@Hide
 public interface OnStatusListener {
     /**
      * The operation has completed with the specified status.

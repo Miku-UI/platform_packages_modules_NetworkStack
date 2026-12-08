@@ -27,14 +27,12 @@ import android.os.HandlerThread
 import android.os.PowerManager
 import android.os.PowerManager.LowPowerStandbyPortDescription
 import androidx.test.filters.SmallTest
-import com.android.testutils.DevSdkIgnoreRule
 import com.android.testutils.DevSdkIgnoreRule.IgnoreUpTo
 import com.android.testutils.DevSdkIgnoreRunner
 import com.android.testutils.visibleOnHandlerThread
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
@@ -58,9 +56,6 @@ import org.mockito.MockitoAnnotations
 @SmallTest
 @IgnoreUpTo(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class ApfLowPowerStandbyPortsSubscriberTest {
-
-    @get:Rule
-    val ignoreRule = DevSdkIgnoreRule()
 
     private val TAG = ApfLowPowerStandbyPortsSubscriberTest::class.java.simpleName
 

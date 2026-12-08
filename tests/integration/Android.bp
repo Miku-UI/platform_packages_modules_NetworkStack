@@ -51,7 +51,7 @@ java_defaults {
         "mockito-target-extended-minus-junit4",
         "net-tests-utils",
         "net-utils-networkstack",
-        "testables",
+        "testable-framework-libs",
     ],
     libs: [
         "android.test.runner.stubs",

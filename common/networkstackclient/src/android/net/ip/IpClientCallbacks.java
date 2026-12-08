@@ -16,6 +16,7 @@
 
 package android.net.ip;
 
+import android.annotation.Hide;
 import android.net.DhcpResultsParcelable;
 import android.net.Layer2PacketParcelable;
 import android.net.LinkProperties;
@@ -30,8 +31,8 @@ import java.util.List;
  * and avoid unparceling arguments.
  * These methods are called asynchronously on a Binder thread, as IpClient lives in a different
  * process.
- * @hide
  */
+@Hide
 public class IpClientCallbacks {
 
     /**

@@ -33,7 +33,9 @@ import com.android.testutils.waitForIdle
 import java.io.FileDescriptor
 import java.io.InterruptedIOException
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import libcore.io.IoUtils
 import org.junit.After
@@ -121,6 +123,39 @@ class ConnectivityPacketTrackerTest {
         setCapture(packetTracker, false)
         assertEquals(0, getCapturePacketTypeCount(packetTracker))
         assertEquals(0, getMatchedPacketCount(packetTracker, arpPkt))
+    }
+
+    @Test
+    fun testPacketCallback() {
+        val packetTracker = getConnectivityPacketTracker()
+        val receivedPackets = ConcurrentLinkedQueue<ByteArray>()
+        handler.post {
+            packetTracker.setPacketCallback { recvbuf, length ->
+                receivedPackets.add(recvbuf.copyOfRange(0, length))
+            }
+        }
+        handler.waitForIdle(TIMEOUT_MS)
+
+        // Same ARP request packet used by testCapturePacket.
+        val arpPkt = """
+            010203040506000102030405080600010800060400015c857e3c74e1c0a8012200000000000000000000
+        """.replace("\\s+".toRegex(), "").trim().uppercase()
+        val arpPktByteArray = HexDump.hexStringToByteArray(arpPkt)
+
+        pretendPacketReceive(arpPktByteArray)
+        handler.waitForIdle(TIMEOUT_MS)
+
+        assertEquals(1, receivedPackets.size)
+        assertContentEquals(arpPktByteArray, receivedPackets.peek())
+
+        // Clearing the callback stops delivery.
+        handler.post { packetTracker.setPacketCallback(null) }
+        handler.waitForIdle(TIMEOUT_MS)
+
+        pretendPacketReceive(arpPktByteArray)
+        handler.waitForIdle(TIMEOUT_MS)
+
+        assertEquals(1, receivedPackets.size)
     }
 
     @Test

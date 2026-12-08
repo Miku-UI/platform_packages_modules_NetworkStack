@@ -15,6 +15,7 @@
  */
 package android.net.apf;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
@@ -26,9 +27,8 @@ import java.util.Objects;
 
 /**
  * Represents a rule for offloading mDNS service.
- *
- * @hide
  */
+@Hide
 public class MdnsOffloadRule {
 
     /**

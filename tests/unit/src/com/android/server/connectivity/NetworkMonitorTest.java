@@ -179,7 +179,6 @@ import com.android.server.connectivity.nano.CellularData;
 import com.android.server.connectivity.nano.DnsEvent;
 import com.android.server.connectivity.nano.WifiData;
 import com.android.testutils.ConcurrentUtils;
-import com.android.testutils.DevSdkIgnoreRule;
 import com.android.testutils.DevSdkIgnoreRule.IgnoreAfter;
 import com.android.testutils.DevSdkIgnoreRule.IgnoreUpTo;
 import com.android.testutils.DevSdkIgnoreRunner;
@@ -191,7 +190,6 @@ import junit.framework.AssertionFailedError;
 
 import org.junit.After;
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -235,9 +233,6 @@ import javax.net.ssl.SSLHandshakeException;
 public class NetworkMonitorTest {
     private static final String LOCATION_HEADER = "location";
     private static final String CONTENT_TYPE_HEADER = "Content-Type";
-
-    @Rule
-    public final DevSdkIgnoreRule mIgnoreRule = new DevSdkIgnoreRule();
 
     private @Mock Context mContext;
     private @Mock Configuration mConfiguration;
@@ -442,8 +437,7 @@ public class NetworkMonitorTest {
         doReturn(200).when(mDependencies).getDeviceConfigPropertyInt(
                 eq(NAMESPACE_CONNECTIVITY), eq(CONFIG_ASYNC_PRIVDNS_PROBE_TIMEOUT_MS), anyInt());
         setTcpPollingInterval(DataStallUtils.DEFAULT_TCP_POLLING_INTERVAL_MS);
-
-        doReturn(false).when(mDependencies).networkMonitorRedactVenueInfoUrl();
+        doReturn(false).when(mDependencies).networkMonitorDnsDdr();
 
         doAnswer((invocation) -> {
             URL url = invocation.getArgument(0);
@@ -1403,7 +1397,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testIsCaptivePortal_CapportApiIsPortalWithValidPortalUrl() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         setSslException(mHttpsConnection);
         final long bytesRemaining = 10_000L;
         final long secondsRemaining = 500L;
@@ -1491,6 +1484,45 @@ public class NetworkMonitorTest {
                 CaptivePortalData.class);
         verify(mCallbacks).notifyCaptivePortalDataChanged(capportCaptor.capture());
         assertEquals(Uri.parse(TEST_VENUE_INFO_URL), capportCaptor.getValue().getVenueInfoUrl());
+    }
+
+    @Test
+    public void testIsCaptivePortal_CapportApiNotPortalWithInvalidVenueInfoUrlScheme()
+            throws Exception {
+        setSslException(mHttpsConnection);
+        setStatus(mHttpConnection, 500);
+        setApiContent(mCapportApiConnection, "{'captive': false,"
+                + "'venue-info-url': 'content://example/payload'}");
+        runNetworkTest(TEST_AGENT_CONFIG, makeCapportLPs(), CELL_METERED_CAPABILITIES,
+                VALIDATION_RESULT_INVALID, 0 /* probesSucceeded */, null /* redirectUrl */);
+
+        final ArgumentCaptor<CaptivePortalData> capportCaptor = ArgumentCaptor.forClass(
+                CaptivePortalData.class);
+        verify(mCallbacks).notifyCaptivePortalDataChanged(capportCaptor.capture());
+        assertNull(capportCaptor.getValue().getVenueInfoUrl());
+    }
+
+    @Test
+    public void testIsCaptivePortal_CapportApiIsPortalWithInvalidPortalUrlScheme()
+            throws Exception {
+        setSslException(mHttpsConnection);
+        final long bytesRemaining = 10_000L;
+        final long secondsRemaining = 500L;
+        // Set content with invalid portal url.
+        setApiContent(mCapportApiConnection, "{'captive': true,"
+                + "'user-portal-url': 'content://example/payload',"
+                + "'venue-info-url': '" + TEST_VENUE_INFO_URL + "',"
+                + "'bytes-remaining': " + bytesRemaining + ","
+                + "'seconds-remaining': " + secondsRemaining + "}");
+        setPortal302(mHttpConnection);
+
+        runNetworkTest(TEST_AGENT_CONFIG, makeCapportLPs(), CELL_METERED_CAPABILITIES,
+                VALIDATION_RESULT_PORTAL, 0 /* probesSucceeded*/, TEST_LOGIN_URL);
+
+        verify(mCapportApiConnection).getResponseCode();
+
+        verify(mHttpConnection, times(1)).getResponseCode();
+        verify(mCallbacks, never()).notifyCaptivePortalDataChanged(any());
     }
 
     @Test
@@ -2147,7 +2179,9 @@ public class NetworkMonitorTest {
                 .startCaptivePortalApp(networkCaptor.capture(), bundleCaptor.capture());
         verify(mNotifier).notifyCaptivePortalValidationPending(networkCaptor.getValue());
         final Bundle bundle = bundleCaptor.getValue();
-        final Network bundleNetwork = bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK);
+        final Network bundleNetwork = SdkLevel.isAtLeastT()
+                ? bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK, Network.class)
+                : bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK);
         assertEquals(TEST_NETID, bundleNetwork.netId);
         // network is passed both in bundle and as parameter, as the bundle is opaque to the
         // framework and only intended for the captive portal app, but the framework needs
@@ -2523,6 +2557,34 @@ public class NetworkMonitorTest {
                 eq(FEATURE_DDR_IN_CONNECTIVITY));
         doReturn(true).when(mDependencies).isFeatureSupported(any(),
                 eq(FEATURE_DDR_IN_DNSRESOLVER));
+    }
+
+    private void setDdrEnabledViaAconfigForTest() {
+        doReturn(true).when(mDependencies).networkMonitorDnsDdr();
+        doReturn(true).when(mDependencies).isFeatureSupported(any(),
+                eq(FEATURE_DDR_IN_CONNECTIVITY));
+        doReturn(true).when(mDependencies).isFeatureSupported(any(),
+                eq(FEATURE_DDR_IN_DNSRESOLVER));
+    }
+
+    @Test
+    public void testPrivateDnsDiscoveryWithDdr_AconfigFlag() throws Exception {
+        setDdrEnabledViaAconfigForTest();
+        final String svcb = "1 doh.google alpn=h2,h3 port=443 ipv4hint=192.0.2.100 "
+                + "ipv6hint=2001:db8::100 dohpath=/dns-query{?dns}";
+        setStatus(mHttpsConnection, 204);
+        setStatus(mHttpConnection, 204);
+        mFakeDns.setAnswer("_dns.resolver.arpa", () -> new String[] { svcb }, TYPE_SVCB,
+                FLAG_TRY_ALL_SERVERS);
+
+        WrappedNetworkMonitor wnm = makeCellNotMeteredNetworkMonitor();
+        wnm.notifyPrivateDnsSettingsChanged(new PrivateDnsConfig(true));
+        notifyNetworkConnected(wnm, CELL_NOT_METERED_CAPABILITIES);
+        verifyNetworkTestedValidFromHttps(1);
+        verify(mCallbacks, timeout(HANDLER_TIMEOUT_MS).times(1)).notifyPrivateDnsConfigResolved(
+                matchPrivateDnsConfigParcelWithDohOnly("doh.google" /* dohName */,
+                        new String[0] /* dohIps */, "/dns-query{?dns}" /* dohPath */,
+                        443 /* dohPort */));
     }
 
     @Test
@@ -3250,7 +3312,9 @@ public class NetworkMonitorTest {
             .startCaptivePortalApp(networkCaptor.capture(), bundleCaptor.capture());
         verify(mNotifier).notifyCaptivePortalValidationPending(networkCaptor.getValue());
         final Bundle bundle = bundleCaptor.getValue();
-        final Network bundleNetwork = bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK);
+        final Network bundleNetwork = SdkLevel.isAtLeastT()
+                ? bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK, Network.class)
+                : bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK);
         assertEquals(TEST_NETID, bundleNetwork.netId);
         // Network is passed both in bundle and as parameter, as the bundle is opaque to the
         // framework and only intended for the captive portal app, but the framework needs
@@ -3590,8 +3654,77 @@ public class NetworkMonitorTest {
                 argThat(network -> TEST_NETID == network.netId),
                 argThat(bundle -> bundle.getString(
                         ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL).equals(TEST_LOGIN_URL)
-                        && TEST_NETID == ((Network) bundle.getParcelable(
-                        ConnectivityManager.EXTRA_NETWORK)).netId));
+                        && TEST_NETID == (SdkLevel.isAtLeastT()
+                                ? bundle.getParcelable(
+                                        ConnectivityManager.EXTRA_NETWORK, Network.class)
+                                : (Network) bundle.getParcelable(
+                                        ConnectivityManager.EXTRA_NETWORK)).netId));
+    }
+
+    @Test
+    public void testCaptivePortalAppIntent_capportOptInString() throws Exception {
+        final NetworkMonitor monitor = makeCellMeteredNetworkMonitor();
+        final LinkProperties lp = makeCapportLPs();
+
+        setSslException(mHttpsConnection);
+        setApiContent(mCapportApiConnection, "{'captive': true,"
+                + "'user-portal-url': '" + TEST_LOGIN_URL + "',"
+                + "'x-android-use-custom-tabs': 361335020}");
+
+        notifyNetworkConnected(monitor, lp, CELL_METERED_CAPABILITIES);
+        verifyNetworkTestedPortal(TEST_LOGIN_URL, 1 /* interactions */);
+
+        monitor.launchCaptivePortalApp();
+
+        final ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
+        verify(mCm, timeout(HANDLER_TIMEOUT_MS)).startCaptivePortalApp(
+                eq(new Network(TEST_NETID)),
+                bundleCaptor.capture());
+        final Bundle bundle = bundleCaptor.getValue();
+        assertEquals("361335020", bundle.getString(
+                NetworkMonitor.EXTRA_CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN));
+        assertEquals(TEST_LOGIN_URL,
+                bundle.getString(ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL));
+        assertEquals(TEST_NETID, (SdkLevel.isAtLeastT()
+                ? bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK, Network.class)
+                : (Network) bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK)).netId);
+    }
+
+    @Test
+    public void testCaptivePortalAppIntent_capportOptInString_fallback() throws Exception {
+        doReturn(true).when(mDependencies).isFeatureNotChickenedOut(any(),
+                eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
+
+        final NetworkMonitor monitor = makeCellMeteredNetworkMonitor();
+        final LinkProperties lp = makeCapportLPs();
+
+        setApiContent(mCapportApiConnection, "{'captive': false,"
+                + "'user-portal-url': '" + TEST_LOGIN_URL + "',"
+                + "'x-android-use-custom-tabs': 361335020}");
+
+        setSslException(mHttpsConnection);
+
+        setStatus(mHttpConnection, 204);
+
+        setPortal302(mFallbackConnection);
+
+        notifyNetworkConnected(monitor, lp, CELL_METERED_CAPABILITIES);
+        verifyNetworkTestedPortal(TEST_LOGIN_URL, 1 /* interactions */);
+
+        monitor.launchCaptivePortalApp();
+
+        final ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
+        verify(mCm, timeout(HANDLER_TIMEOUT_MS)).startCaptivePortalApp(
+                eq(new Network(TEST_NETID)),
+                bundleCaptor.capture());
+        final Bundle bundle = bundleCaptor.getValue();
+        assertEquals("361335020", bundle.getString(
+                NetworkMonitor.EXTRA_CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN));
+        assertEquals(TEST_LOGIN_URL,
+                bundle.getString(ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL));
+        assertEquals(TEST_NETID, (SdkLevel.isAtLeastT()
+                ? bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK, Network.class)
+                : (Network) bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK)).netId);
     }
 
     @Test
@@ -4001,7 +4134,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testVenueInfoUrlRedacted_FallbackProbe_ClosedPortal() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies).isFeatureNotChickenedOut(any(),
                 eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
         setApiContent(mCapportApiConnection, "{'captive': false,"
@@ -4031,7 +4163,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testVenueInfoUrlRedacted_HttpProbe_ClosedPortal() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies).isFeatureNotChickenedOut(any(),
                 eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
         setApiContent(mCapportApiConnection, "{'captive': false,"
@@ -4057,7 +4188,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testVenueInfoUrlRedacted_MultiParallelProbe_ClosedPortal() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies)
                 .isFeatureNotChickenedOut(any(),
                         eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
@@ -4088,7 +4218,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testCapportDataReported_MultiParallelProbe_Succeed() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies)
                 .isFeatureNotChickenedOut(any(),
                         eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
@@ -4121,7 +4250,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testCapportDataReported_MultiParallelProbe_Partial() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies)
                 .isFeatureNotChickenedOut(any(),
                         eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));

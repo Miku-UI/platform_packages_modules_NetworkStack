@@ -15,11 +15,12 @@
  */
 package android.net.apf;
 
+import android.annotation.Hide;
+
 /**
  * APFv6.1 assembler/generator. A tool for generating an APFv6.1 program.
- *
- * @hide
  */
+@Hide
 public final class ApfV61Generator extends ApfV61GeneratorBase<ApfV61Generator> {
     /**
      * Returns true if we support the specified {@code version}, otherwise false.

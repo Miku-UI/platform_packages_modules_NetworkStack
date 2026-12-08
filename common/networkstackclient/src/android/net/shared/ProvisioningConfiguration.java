@@ -26,6 +26,7 @@ import static android.net.ip.IIpClient.PROV_IPV6_SLAAC;
 import static android.net.shared.ParcelableUtil.fromParcelableArray;
 import static android.net.shared.ParcelableUtil.toParcelableArray;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.InformationElementParcelable;
@@ -69,8 +70,8 @@ import java.util.StringJoiner;
  * The specified provisioning configuration will only be active until
  * IIpClient#stop() is called. Future calls to IIpClient#startProvisioning()
  * must specify the configuration again.
- * @hide
  */
+@Hide
 public class ProvisioningConfiguration {
     private static final String TAG = "ProvisioningConfiguration";
 
@@ -628,30 +629,22 @@ public class ProvisioningConfiguration {
 
     @VisibleForTesting
     static String ipv4ProvisioningModeToString(int mode) {
-        switch (mode) {
-            case PROV_IPV4_DISABLED:
-                return "disabled";
-            case PROV_IPV4_STATIC:
-                return "static";
-            case PROV_IPV4_DHCP:
-                return "dhcp";
-            default:
-                return "unknown";
-        }
+        return switch (mode) {
+            case PROV_IPV4_DISABLED -> "disabled";
+            case PROV_IPV4_STATIC -> "static";
+            case PROV_IPV4_DHCP -> "dhcp";
+            default -> "unknown";
+        };
     }
 
     @VisibleForTesting
     static String ipv6ProvisioningModeToString(int mode) {
-        switch (mode) {
-            case PROV_IPV6_DISABLED:
-                return "disabled";
-            case PROV_IPV6_SLAAC:
-                return "slaac";
-            case PROV_IPV6_LINKLOCAL:
-                return "link-local";
-            default:
-                return "unknown";
-        }
+        return switch (mode) {
+            case PROV_IPV6_DISABLED -> "disabled";
+            case PROV_IPV6_SLAAC -> "slaac";
+            case PROV_IPV6_LINKLOCAL -> "link-local";
+            default -> "unknown";
+        };
     }
 
     @Override

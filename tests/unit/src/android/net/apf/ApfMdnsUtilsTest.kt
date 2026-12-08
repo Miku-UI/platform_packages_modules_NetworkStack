@@ -26,7 +26,6 @@ import com.android.net.module.util.NetworkStackConstants.TYPE_AAAA
 import com.android.net.module.util.NetworkStackConstants.TYPE_PTR
 import com.android.net.module.util.NetworkStackConstants.TYPE_SRV
 import com.android.net.module.util.NetworkStackConstants.TYPE_TXT
-import com.android.testutils.DevSdkIgnoreRule
 import com.android.testutils.DevSdkIgnoreRule.IgnoreUpTo
 import com.android.testutils.DevSdkIgnoreRunner
 import java.io.IOException
@@ -34,7 +33,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -45,9 +43,6 @@ import org.junit.runner.RunWith
 @SmallTest
 @IgnoreUpTo(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class ApfMdnsUtilsTest {
-    @get:Rule
-    val ignoreRule = DevSdkIgnoreRule()
-
     private val testServiceName1 = "NsdChat"
     private val testServiceName2 = "NsdCall"
     private val testHttpServiceType = "_http._tcp"

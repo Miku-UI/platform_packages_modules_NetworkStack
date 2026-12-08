@@ -16,6 +16,7 @@
 
 package android.net.ip;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.net.DhcpResultsParcelable;
 import android.net.Layer2PacketParcelable;
@@ -32,9 +33,8 @@ import java.util.List;
 /**
  * Utilities and wrappers to simplify communication with IpClient, which lives in the NetworkStack
  * process.
- *
- * @hide
  */
+@Hide
 public class IpClientUtil {
     // TODO: remove with its callers
     public static final String DUMP_ARG = "ipclient";

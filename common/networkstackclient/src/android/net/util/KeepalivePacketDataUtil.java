@@ -16,6 +16,7 @@
 
 package android.net.util;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.KeepalivePacketData;
@@ -34,8 +35,8 @@ import java.nio.ByteOrder;
  *
  * TODO: move to networkstack-client library when it is moved to frameworks/libs/net.
  * This class cannot go into other shared libraries as it depends on NetworkStack AIDLs.
- * @hide
  */
+@Hide
 public final class KeepalivePacketDataUtil {
     private static final int IPV4_HEADER_LENGTH = 20;
     private static final int IPV6_HEADER_LENGTH = 40;

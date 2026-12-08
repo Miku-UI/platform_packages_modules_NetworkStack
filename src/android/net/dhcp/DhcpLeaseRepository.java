@@ -27,6 +27,7 @@ import static com.android.net.module.util.NetworkStackConstants.IPV4_ADDR_BITS;
 
 import static java.lang.Math.min;
 
+import android.annotation.Hide;
 import android.net.IpPrefix;
 import android.net.MacAddress;
 import android.net.dhcp.DhcpServer.Clock;
@@ -62,8 +63,8 @@ import java.util.function.Function;
  * <p>Methods are optimized for a small number of allocated leases, assuming that most of the time
  * only 2~10 addresses will be allocated, which is the common case. Managing a large number of
  * addresses is supported but will be slower: some operations have complexity in O(num_leases).
- * @hide
  */
+@Hide
 class DhcpLeaseRepository {
     public static final byte[] CLIENTID_UNSPEC = null;
     public static final Inet4Address INETADDR_UNSPEC = null;

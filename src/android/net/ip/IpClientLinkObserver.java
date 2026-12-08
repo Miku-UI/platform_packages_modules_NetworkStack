@@ -31,6 +31,7 @@ import static com.android.net.module.util.netlink.NetlinkConstants.RTPROT_KERNEL
 import static com.android.net.module.util.netlink.NetlinkConstants.RTPROT_RA;
 import static com.android.net.module.util.netlink.NetlinkConstants.RT_SCOPE_UNIVERSE;
 
+import android.annotation.Hide;
 import android.app.AlarmManager;
 import android.content.Context;
 import android.net.InetAddresses;
@@ -95,9 +96,8 @@ import java.util.concurrent.TimeUnit;
  * Threading model: This class is not thread-safe, i.e. all accesses occur on the IpClient handler.
  *
  * TODO: pass the LinkProperties directly to the update() callback.
- *
- * @hide
  */
+@Hide
 public class IpClientLinkObserver {
     private final String mTag;
 
@@ -159,30 +159,23 @@ public class IpClientLinkObserver {
     /** Configuration parameters for IpClientLinkObserver. */
     public static class Configuration {
         public final int minRdnssLifetime;
-        public final boolean populateLinkAddressLifetime;
-        public final boolean dhcp6AddressRegistrationEnabled;
-        public final boolean isDhcp6PdPreferredFlagEnabled;
 
-        public Configuration(int minRdnssLifetime, boolean populateLinkAddressLifetime,
-                boolean dhcp6AddressRegistrationEnabled, boolean isDhcp6PdPreferredFlagEnabled) {
+        public Configuration(int minRdnssLifetime) {
             this.minRdnssLifetime = minRdnssLifetime;
-            this.populateLinkAddressLifetime = populateLinkAddressLifetime;
-            this.dhcp6AddressRegistrationEnabled = dhcp6AddressRegistrationEnabled;
-            this.isDhcp6PdPreferredFlagEnabled = isDhcp6PdPreferredFlagEnabled;
         }
 
         /** Returns RTMGRP_* groups enabled by flags */
         public int getFlaggedBindGroups() {
             int groups = 0;
-            if (isDhcp6PdPreferredFlagEnabled) groups |= NetlinkConstants.RTMGRP_IPV6_PREFIX;
-            if (dhcp6AddressRegistrationEnabled) groups |= NetlinkConstants.RTMGRP_IPV6_IFINFO;
+            groups |= NetlinkConstants.RTMGRP_IPV6_PREFIX;
+            groups |= NetlinkConstants.RTMGRP_IPV6_IFINFO;
             return groups;
         }
 
         /** When RTMGRP_IPV6_INFO bind group is enabled, the kernel sends messages with AF_INET6. */
         public boolean isSupportedIfinfoAddressFamily(short family) {
             if (family == AF_UNSPEC) return true;
-            if (dhcp6AddressRegistrationEnabled && family == AF_INET6) return true;
+            if (family == AF_INET6) return true;
             return false;
         }
     }
@@ -207,6 +200,7 @@ public class IpClientLinkObserver {
     private final AlarmManager.OnAlarmListener mExpireDhcp6PdPreferredPrefixAlarm;
 
     private long mNat64PrefixExpiry;
+    private long mDhcp6PdPreferredPrefixExpiry;
 
     /**
      * Current interface index. Most of this class (and of IpClient), only uses interface names,
@@ -265,7 +259,7 @@ public class IpClientLinkObserver {
     public void shutdown() {
         mHandler.post(() -> {
             mNetlinkMonitor.stop();
-            mDhcp6PdPreferredPrefixes.clear();
+            clearLinkProperties();
         });
     }
 
@@ -273,7 +267,9 @@ public class IpClientLinkObserver {
         if (DBG) {
             Log.d(mTag, operation + ": " + address + " on " + iface
                     + " flags " + "0x" + HexDump.toHexString(address.getFlags())
-                    + " scope " + address.getScope());
+                    + " scope " + address.getScope()
+                    + " deprecationTime " + address.getDeprecationTime()
+                    + " expirationTime " + address.getExpirationTime());
         }
     }
 
@@ -360,7 +356,9 @@ public class IpClientLinkObserver {
         // mLinkProperties, as desired.
         mDnsServerRepository = new DnsServerRepository(mConfig.minRdnssLifetime);
         cancelPref64Alarm();
-        mAlarmManager.cancel(mExpireDhcp6PdPreferredPrefixAlarm);
+        cancelDhcp6PdPreferredPrefixAlarm();
+        mDhcp6PdPreferredPrefixes.clear();
+        mInet6Flags = 0;
         mLinkProperties.clear();
         mLinkProperties.setInterfaceName(mInterfaceName);
     }
@@ -620,7 +618,7 @@ public class IpClientLinkObserver {
         final StructIfacacheInfo cacheInfo = msg.getIfacacheInfo();
         long deprecationTime = LinkAddress.LIFETIME_UNKNOWN;
         long expirationTime = LinkAddress.LIFETIME_UNKNOWN;
-        if (cacheInfo != null && mConfig.populateLinkAddressLifetime) {
+        if (cacheInfo != null) {
             deprecationTime = LinkAddress.LIFETIME_PERMANENT;
             expirationTime = LinkAddress.LIFETIME_PERMANENT;
 
@@ -687,6 +685,9 @@ public class IpClientLinkObserver {
     private class Dhcp6PdPreferredPrefixAlarmListener implements AlarmManager.OnAlarmListener {
         @Override
         public void onAlarm() {
+            if (mDhcp6PdPreferredPrefixExpiry == 0) return;
+            mDhcp6PdPreferredPrefixExpiry = 0;
+
             final long now = SystemClock.elapsedRealtime();
             mDhcp6PdPreferredPrefixes.values().removeIf(expiry -> expiry <= now);
             if (mDhcp6PdPreferredPrefixes.isEmpty()) {
@@ -698,15 +699,21 @@ public class IpClientLinkObserver {
         }
     }
 
+    private void cancelDhcp6PdPreferredPrefixAlarm() {
+        if (mDhcp6PdPreferredPrefixExpiry == 0) return;
+        mDhcp6PdPreferredPrefixExpiry = 0;
+        mAlarmManager.cancel(mExpireDhcp6PdPreferredPrefixAlarm);
+    }
+
     private void updateDhcp6PdPreferredPrefixAlarm() {
         // There may be an existing alarm, so try to cancel first.
-        mAlarmManager.cancel(mExpireDhcp6PdPreferredPrefixAlarm);
+        cancelDhcp6PdPreferredPrefixAlarm();
         if (mDhcp6PdPreferredPrefixes.isEmpty()) return;
 
-        final long expiry = Collections.min(mDhcp6PdPreferredPrefixes.values());
+        mDhcp6PdPreferredPrefixExpiry = Collections.min(mDhcp6PdPreferredPrefixes.values());
         final String tag = mTag + ".DHCPV6PDPREFERRED";
         mAlarmManager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                expiry,
+                mDhcp6PdPreferredPrefixExpiry,
                 tag,
                 mExpireDhcp6PdPreferredPrefixAlarm,
                 mHandler);

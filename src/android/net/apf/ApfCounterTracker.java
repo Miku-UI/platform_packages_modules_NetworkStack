@@ -19,6 +19,7 @@ package android.net.apf;
 import static android.net.apf.ApfCounterTracker.Counter.APF_PROGRAM_ID;
 import static android.net.apf.ApfCounterTracker.Counter.FILTER_AGE_SECONDS;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.util.ArrayMap;
 import android.util.Log;
@@ -33,9 +34,8 @@ import java.util.Map;
 
 /**
  * Counter class for {@code ApfFilter}.
- *
- * @hide
  */
+@Hide
 public class ApfCounterTracker {
     /**
      * APF packet counters.
@@ -63,6 +63,7 @@ public class ApfCounterTracker {
         DROPPED_ARP_NON_IPV4,
         DROPPED_ARP_OTHER_HOST,
         DROPPED_ARP_REPLY_SPA_NO_HOST,
+        DROPPED_ARP_REPLY_TPA_NO_HOST,
         DROPPED_ARP_REQUEST_REPLIED,
         DROPPED_ARP_UNKNOWN,
         DROPPED_ARP_V6_ONLY,
@@ -84,6 +85,7 @@ public class ApfCounterTracker {
         DROPPED_IPV4_NON_DHCP4,
         DROPPED_IPV4_PING_REQUEST_REPLIED,
         DROPPED_IPV4_TCP_PORT7_UNICAST,
+        DROPPED_IPV4_UDP_NBNS,
         DROPPED_IPV6_ICMP6_ECHO_REQUEST_INVALID,
         DROPPED_IPV6_ICMP6_ECHO_REQUEST_REPLIED,
         DROPPED_IPV6_MLD_INVALID,

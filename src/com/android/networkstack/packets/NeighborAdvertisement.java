@@ -21,6 +21,7 @@ import static com.android.net.module.util.NetworkStackConstants.ICMPV6_NA_HEADER
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ND_OPTION_TLLA;
 import static com.android.net.module.util.NetworkStackConstants.IPV6_HEADER_LEN;
 
+import android.annotation.Hide;
 import android.net.MacAddress;
 
 import androidx.annotation.NonNull;
@@ -39,9 +40,8 @@ import java.nio.ByteBuffer;
 
 /**
  * Defines basic data and operations needed to build and parse Neighbor Advertisement packet.
- *
- * @hide
  */
+@Hide
 public class NeighborAdvertisement {
     @NonNull
     public final EthernetHeader ethHdr;

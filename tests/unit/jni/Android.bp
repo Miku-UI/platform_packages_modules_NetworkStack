@@ -29,9 +29,6 @@ cc_defaults {
         "-Wextra",
         "-Werror",
     ],
-    include_dirs: [
-        "hardware/google/apf",
-    ],
     shared_libs: [
         "liblog",
         "libnativehelper_compat_libc++",

@@ -16,6 +16,7 @@
 
 package com.android.networkstack.metrics;
 
+import android.annotation.Hide;
 import android.net.wifi.WifiInfo;
 
 import androidx.annotation.IntRange;
@@ -39,9 +40,8 @@ import java.util.Objects;
 
 /**
  * Class to record the stats of detection level information for data stall.
- *
- * @hide
  */
+@Hide
 public final class DataStallDetectionStats {
     public static final int UNKNOWN_SIGNAL_STRENGTH = -1;
     // Default value of TCP signals.
@@ -164,9 +164,8 @@ public final class DataStallDetectionStats {
 
     /**
      * Utility to create an instance of {@link DataStallDetectionStats}
-     *
-     * @hide
      */
+    @Hide
     public static class Builder {
         @Nullable
         private byte[] mCellularInfo;

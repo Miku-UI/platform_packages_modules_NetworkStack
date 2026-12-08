@@ -24,6 +24,7 @@ import static com.android.net.module.util.NetworkStackConstants.TYPE_PTR;
 import static com.android.net.module.util.NetworkStackConstants.TYPE_SRV;
 import static com.android.net.module.util.NetworkStackConstants.TYPE_TXT;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresApi;
@@ -45,9 +46,8 @@ import java.util.Set;
 
 /**
  * Collection of utilities for APF mDNS functionalities.
- *
- * @hide
  */
+@Hide
 public class ApfMdnsUtils {
 
     public static class MdnsRules {
@@ -143,7 +143,7 @@ public class ApfMdnsUtils {
         List<MdnsOffloadRule.Matcher> matcherGroup = new ArrayList<>();
         final OffloadServiceInfo.Key key = info.getKey();
         final String[] serviceTypeLabels = CollectionUtils.appendArray(String.class,
-            key.getServiceType().split("\\.", 0), "local");
+            splitByDot(key.getServiceType()), "local");
         final String[] fullQualifiedName = CollectionUtils.prependArray(String.class,
             serviceTypeLabels, key.getServiceName());
         final byte[] replyPayload = info.getOffloadPayload();
@@ -189,7 +189,7 @@ public class ApfMdnsUtils {
                 new MdnsOffloadRule.Matcher(encodedFullQualifiedNameQname,
                     new int[] { TYPE_SRV, TYPE_TXT }));
         // If (QTYPE == A or AAAA) and (QNAME == mDeviceHostName), then reply.
-        final String[] hostNameLabels = info.getHostname().split("\\.", 0);
+        final String[] hostNameLabels = splitByDot(info.getHostname());
         final byte[] encodedHostName = encodeQname(hostNameLabels);
         addMatcherIfNotExist(allMatchers, matcherGroup,
                 new MdnsOffloadRule.Matcher(encodedHostName,
@@ -232,7 +232,7 @@ public class ApfMdnsUtils {
         final String serviceName = info.getKey().getServiceName();
         List<MdnsOffloadRule.Matcher> matcherGroup = new ArrayList<>();
         final String[] serviceTypeLabels = CollectionUtils.appendArray(String.class,
-            serviceType.split("\\.", 0), "local");
+            splitByDot(serviceType), "local");
 
         if (!isDiscoveryRequest(serviceName)) {
             // For advertise request, the OffloadServiceInfo should be structured as follows:
@@ -283,7 +283,7 @@ public class ApfMdnsUtils {
             // - Might be empty: mHostName
             // - Empty: mSubTypes
             // If (QTYPE == A or AAAA) and (QNAME == mHostName), then pass.
-            final String[] hostNameLabels = hostName.split("\\.", 0);
+            final String[] hostNameLabels = splitByDot(hostName);
             final byte[] encodedHostName = encodeQname(hostNameLabels);
             addMatcherIfNotExist(allMatchers, matcherGroup,
                     new MdnsOffloadRule.Matcher(encodedHostName)
@@ -366,5 +366,31 @@ public class ApfMdnsUtils {
     private static byte[] encodeQname(@NonNull String[] labels) throws IOException {
         final ByteArrayOutputStream buf = new ByteArrayOutputStream();
         return encodeQname(buf, labels);
+    }
+
+    /**
+     * Splits a string by dot without using regular expressions to avoid ad-hoc compilation.
+     */
+    private static String[] splitByDot(String s) {
+        if (s == null) return new String[0];
+        int pos = s.indexOf('.');
+        if (pos == -1) {
+            return new String[] { s };
+        }
+        final ArrayList<String> result = new ArrayList<>();
+        int start = 0;
+        while ((pos = s.indexOf('.', start)) != -1) {
+            result.add(s.substring(start, pos));
+            start = pos + 1;
+        }
+        result.add(s.substring(start));
+
+        // Remove trailing empty strings to match split(regex, 0) behavior
+        int i = result.size() - 1;
+        while (i >= 0 && result.get(i).isEmpty()) {
+            result.remove(i);
+            i--;
+        }
+        return result.toArray(new String[0]);
     }
 }

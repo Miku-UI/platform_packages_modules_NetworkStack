@@ -45,6 +45,7 @@ import android.testing.TestableLooper.RunWithLooper
 import androidx.test.filters.SmallTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.dx.mockito.inline.extended.ExtendedMockito.verify
+import com.android.modules.utils.build.SdkLevel
 import com.android.networkstack.NetworkStackNotifier.CHANNEL_CONNECTED
 import com.android.networkstack.NetworkStackNotifier.CHANNEL_VENUE_INFO
 import com.android.networkstack.NetworkStackNotifier.CONNECTED_NOTIFICATION_TIMEOUT_MS
@@ -388,7 +389,12 @@ class NetworkStackNotifierTest {
     private fun verifyVenueInfoIntent(intent: Intent) {
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals(Uri.parse(TEST_VENUE_INFO_URL), intent.data)
-        assertEquals<Network?>(TEST_NETWORK, intent.getParcelableExtra(EXTRA_NETWORK))
+        val network = if (SdkLevel.isAtLeastT()) {
+            intent.getParcelableExtra(EXTRA_NETWORK, Network::class.java)
+        } else {
+            intent.getParcelableExtra(EXTRA_NETWORK)
+        }
+        assertEquals<Network?>(TEST_NETWORK, network)
     }
 
     private fun verifyWifiSettingsIntent(intent: Intent) {

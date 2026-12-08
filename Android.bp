@@ -25,7 +25,6 @@ package {
 java_defaults {
     name: "NetworkStackReleaseTargetSdk",
     min_sdk_version: "31",
-    target_sdk_version: "37",
 }
 
 java_defaults {
@@ -56,7 +55,6 @@ java_defaults {
     ],
     static_libs: [
         "androidx.annotation_annotation",
-        "com.android.networkstack.mainline.beta.flags-aconfig-java-deprecated",
         "com.android.networkstack.flags-aconfig-java",
         "modules-utils-build_system",
         "modules-utils-expresslog",
@@ -81,14 +79,15 @@ java_defaults {
 // The versions of the android library containing network stack code compiled for each SDK variant.
 android_library {
     name: "NetworkStackApiCurrentLib",
+    static_libs: [
+        "statslog-networkstack-current",
+    ],
     defaults: [
         "NetworkStackReleaseApiLevel",
         "NetworkStackAndroidLibraryDefaults",
-        "ConnectivityNextEnableDefaults",
     ],
     srcs: [
         "src/**/*.java",
-        ":statslog-networkstack-java-gen-current",
     ],
     manifest: "AndroidManifestBase.xml",
     visibility: [
@@ -104,13 +103,15 @@ android_library {
 
 android_library {
     name: "NetworkStackApiStableLib",
+    static_libs: [
+        "statslog-networkstack-stable",
+    ],
     defaults: [
         "NetworkStackReleaseApiLevel",
         "NetworkStackAndroidLibraryDefaults",
     ],
     srcs: [
         "src/**/*.java",
-        ":statslog-networkstack-java-gen-stable",
     ],
     manifest: "AndroidManifestBase.xml",
     visibility: [
@@ -159,6 +160,8 @@ java_library {
         "src/android/net/apf/ApfV4GeneratorBase.java",
         "src/android/net/apf/ApfV6Generator.java",
         "src/android/net/apf/ApfV6GeneratorBase.java",
+        "src/android/net/apf/ApfV61Generator.java",
+        "src/android/net/apf/ApfV61GeneratorBase.java",
         "src/android/net/apf/BaseApfGenerator.java",
     ],
     libs: [
@@ -205,6 +208,7 @@ java_defaults {
     jni_libs: [
         "libnativehelper_compat_libc++",
         "libnetworkstackutilsjni",
+        "libnl_for_apk",
         "libcom_android_networkstack_com_android_net_module_util_jni_CommonConnectivityJni",
     ],
     // Resources already included in NetworkStackBase
@@ -234,6 +238,7 @@ android_app {
     certificate: "networkstack",
     manifest: "AndroidManifest.xml",
     privapp_allowlist: ":privapp_whitelist_com.android.networkstack",
+    additional_manifests: ["memory_budgets/NetworkStack-budget.xml"],
     updatable: true,
     licenses: [
         "Android-Apache-2.0",
@@ -253,10 +258,9 @@ cc_library_shared {
     min_sdk_version: "31",
     shared_libs: [
         "liblog",
+        "libnativehelper",
         "libnativehelper_compat_libc++",
-    ],
-    static_libs: [
-        "libnetjniutils",
+        "libnl_for_apk",
     ],
     cflags: [
         "-Wall",
@@ -293,22 +297,24 @@ cc_library_shared {
     ],
 }
 
-genrule {
-    name: "statslog-networkstack-java-gen-current",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module network_stack" +
-        " --javaPackage com.android.networkstack.metrics --javaClass NetworkStackStatsLog" +
-        " --minApiLevel 31",
-    out: ["com/android/networkstack/metrics/NetworkStackStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-networkstack-current",
+    module_name: "network_stack",
+    package_name: "com.android.networkstack.metrics",
+    class_name: "NetworkStackStatsLog",
+    sdk_version: "module_current",
+    libs: ["framework-statsd.stubs.module_lib"],
+    min_sdk_version: "31",
 }
 
-genrule {
-    name: "statslog-networkstack-java-gen-stable",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module network_stack" +
-        " --javaPackage com.android.networkstack.metrics --javaClass NetworkStackStatsLog" +
-        " --minApiLevel 31",
-    out: ["com/android/networkstack/metrics/NetworkStackStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-networkstack-stable",
+    module_name: "network_stack",
+    package_name: "com.android.networkstack.metrics",
+    class_name: "NetworkStackStatsLog",
+    sdk_version: "module_current",
+    libs: ["framework-statsd.stubs.module_lib"],
+    min_sdk_version: "31",
 }
 
 version_code_networkstack_test = "999999999"
@@ -341,6 +347,7 @@ java_library_static {
     name: "statsprotos",
     proto: {
         type: "lite",
+        include_dirs: ["frameworks/proto_logging"],
     },
     srcs: [
         "src/com/android/networkstack/metrics/stats.proto",
@@ -349,20 +356,6 @@ java_library_static {
         "networkstackprotos",
     ],
     defaults: ["NetworkStackReleaseApiLevel"],
-}
-
-aconfig_declarations {
-    name: "networkstack.mainline.beta.flags.deprecated",
-    package: "com.android.networkstack.mainline.beta",
-    container: "NetworkStack",
-    srcs: ["mainline_beta.aconfig.deprecated"],
-}
-
-java_aconfig_library {
-    name: "com.android.networkstack.mainline.beta.flags-aconfig-java-deprecated",
-    aconfig_declarations: "networkstack.mainline.beta.flags.deprecated",
-    defaults: ["framework-minus-apex-aconfig-java-defaults"],
-    min_sdk_version: "31",
 }
 
 aconfig_declarations {
@@ -377,4 +370,11 @@ java_aconfig_library {
     aconfig_declarations: "networkstack.flags-aconfig",
     defaults: ["framework-minus-apex-aconfig-java-defaults"],
     min_sdk_version: "31",
+}
+
+filegroup {
+    name: "ddr-tracker-srcs",
+    srcs: ["src/com/android/server/connectivity/DdrTracker.java"],
+    path: "src",
+    visibility: ["//packages/modules/Connectivity/service"],
 }

@@ -31,8 +31,6 @@ import org.junit.runner.RunWith;
 
 /**
  * Tests for ConnectivityPacketSummary.
- *
- * @hide
  */
 @RunWith(AndroidJUnit4.class)
 @SmallTest

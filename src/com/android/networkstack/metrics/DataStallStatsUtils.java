@@ -16,6 +16,7 @@
 
 package com.android.networkstack.metrics;
 
+import android.annotation.Hide;
 import android.net.captiveportal.CaptivePortalProbeResult;
 import android.util.Log;
 
@@ -33,9 +34,8 @@ import com.android.server.connectivity.nano.DataStallEventProto;
  *
  * $ adb shell cmd stats print-logs
  * $ adb logcat | grep statsd  OR $ adb logcat -b stats
- *
- * @hide
  */
+@Hide
 public class DataStallStatsUtils {
     private static final String TAG = DataStallStatsUtils.class.getSimpleName();
     private static final boolean DBG = false;

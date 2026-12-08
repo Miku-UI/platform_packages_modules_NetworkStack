@@ -22,13 +22,16 @@ import static android.net.apf.ApfConstants.ARP_IPV4_HEADER;
 import static android.net.apf.ApfConstants.ARP_OPCODE_OFFSET;
 import static android.net.apf.ApfConstants.ARP_OPCODE_REPLY;
 import static android.net.apf.ApfConstants.ARP_OPCODE_REQUEST;
+import static android.net.apf.ApfConstants.ARP_SENDER_HARDWARE_ADDRESS_OFFSET;
 import static android.net.apf.ApfConstants.ARP_SOURCE_IP_ADDRESS_OFFSET;
 import static android.net.apf.ApfConstants.ARP_TARGET_IP_ADDRESS_OFFSET;
+import static android.net.apf.ApfConstants.GARP_MATCH_LENGTH;
 import static android.net.apf.ApfConstants.DHCP_CLIENT_MAC_OFFSET;
 import static android.net.apf.ApfConstants.DHCP_CLIENT_PORT;
 import static android.net.apf.ApfConstants.DHCP_SERVER_PORT;
 import static android.net.apf.ApfConstants.DNS_HEADER_LEN;
 import static android.net.apf.ApfConstants.ECHO_PORT;
+import static android.net.apf.ApfConstants.NBNS_PORT;
 import static android.net.apf.ApfConstants.ETH_DEST_ADDR_OFFSET;
 import static android.net.apf.ApfConstants.ETH_ETHERTYPE_OFFSET;
 import static android.net.apf.ApfConstants.ETH_HEADER_LEN;
@@ -142,6 +145,7 @@ import static android.net.apf.ApfCounterTracker.Counter.DROPPED_802_3_FRAME;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_NON_IPV4;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_OTHER_HOST;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REPLY_SPA_NO_HOST;
+import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REPLY_TPA_NO_HOST;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REQUEST_REPLIED;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_UNKNOWN;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_V6_ONLY;
@@ -161,6 +165,7 @@ import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_NATT_KEEPAL
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_NON_DHCP4;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_PING_REQUEST_REPLIED;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_TCP_PORT7_UNICAST;
+import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_UDP_NBNS;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_ICMP6_ECHO_REQUEST_INVALID;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_ICMP6_ECHO_REQUEST_REPLIED;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_MLD_INVALID;
@@ -219,11 +224,11 @@ import static android.system.OsConstants.IPPROTO_ICMP;
 import static android.system.OsConstants.IPPROTO_ICMPV6;
 import static android.system.OsConstants.IPPROTO_TCP;
 import static android.system.OsConstants.IPPROTO_UDP;
-import static android.system.OsConstants.SOCK_CLOEXEC;
 import static android.system.OsConstants.SOCK_NONBLOCK;
 import static android.system.OsConstants.SOCK_RAW;
 
 import static com.android.net.module.util.CollectionUtils.concatArrays;
+import static com.android.net.module.util.Inet4AddressUtils.intToInet4AddressHTH;
 import static com.android.net.module.util.NetworkStackConstants.ETHER_ADDR_LEN;
 import static com.android.net.module.util.NetworkStackConstants.ETHER_BROADCAST;
 import static com.android.net.module.util.NetworkStackConstants.ETHER_DST_ADDR_OFFSET;
@@ -254,6 +259,7 @@ import static com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_LEN;
 import static com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_NODE_LOCAL_ALL_NODES_MULTICAST;
 
 import android.annotation.ChecksSdkIntAtLeast;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresApi;
@@ -279,6 +285,7 @@ import android.stats.connectivity.NetworkQuirkEvent;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.text.format.DateUtils;
+import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Log;
 import android.util.Pair;
@@ -293,8 +300,8 @@ import com.android.net.module.util.CollectionUtils;
 import com.android.net.module.util.ConnectivityUtils;
 import com.android.net.module.util.InterfaceParams;
 import com.android.net.module.util.LinkPropertiesUtils;
-import com.android.net.module.util.PacketReader;
 import com.android.net.module.util.ProcfsParsingUtils;
+import com.android.net.module.util.ip.IpNeighborMonitor.NeighborEvent;
 import com.android.networkstack.metrics.ApfSessionInfoMetrics;
 import com.android.networkstack.metrics.IpClientRaInfoMetrics;
 import com.android.networkstack.metrics.NetworkQuirkMetrics;
@@ -305,7 +312,6 @@ import java.io.FileDescriptor;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
-import java.net.SocketAddress;
 import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.nio.BufferUnderflowException;
@@ -324,9 +330,8 @@ import java.util.Set;
  * <p>
  * Threading model: this class is not thread-safe and can only be accessed from IpClient's
  * handler thread.
- *
- * @hide
  */
+@Hide
 public class ApfFilter {
 
     /**
@@ -361,6 +366,7 @@ public class ApfFilter {
         public boolean handleNdOffload;
         public boolean handleMdnsOffload;
         public boolean handleMdnsReplyFilter;
+        public boolean handleGarpFilter;
         public boolean handleIgmpOffload;
         public boolean handleMldOffload;
         public boolean handleIpv4PingOffload;
@@ -368,26 +374,6 @@ public class ApfFilter {
         public boolean acceptMagicPackets;
         public boolean handleLowPowerStandbyPorts;
         public boolean skipMdnsRecordWithoutPriority;
-    }
-
-    private class RaPacketReader extends PacketReader {
-        private static final int RECEIVE_BUFFER_SIZE = 1514;
-        private final int mIfIndex;
-
-        RaPacketReader(Handler handler, int ifIndex) {
-            super(handler, RECEIVE_BUFFER_SIZE);
-            mIfIndex = ifIndex;
-        }
-
-        @Override
-        protected FileDescriptor createFd() {
-            return mDependencies.createPacketReaderSocket(mIfIndex);
-        }
-
-        @Override
-        protected void handlePacket(byte[] recvbuf, int length) {
-            processRa(recvbuf, length);
-        }
     }
 
     private static final String TAG = "ApfFilter";
@@ -404,7 +390,6 @@ public class ApfFilter {
     @VisibleForTesting
     @NonNull
     public final byte[] mHardwareAddress;
-    private final RaPacketReader mRaPacketReader;
     private final Handler mHandler;
     private boolean mMulticastFilter;
     private boolean mInDozeMode;
@@ -433,6 +418,7 @@ public class ApfFilter {
     private final boolean mHandleNdOffload;
     private final boolean mHandleMdnsOffload;
     private final boolean mHandleMdnsReplyFilter;
+    private final boolean mHandleGarpFilter;
     private final boolean mHandleIgmpOffload;
     private final boolean mHandleMldOffload;
     private final boolean mHandleIpv4PingOffload;
@@ -624,6 +610,7 @@ public class ApfFilter {
         mHandleNdOffload = config.handleNdOffload;
         mHandleMdnsOffload = config.handleMdnsOffload;
         mHandleMdnsReplyFilter = config.handleMdnsReplyFilter;
+        mHandleGarpFilter = config.handleGarpFilter;
         mHandleIgmpOffload = config.handleIgmpOffload;
         mHandleMldOffload = config.handleMldOffload;
         mHandleIpv4PingOffload = config.handleIpv4PingOffload;
@@ -656,14 +643,16 @@ public class ApfFilter {
         mHardwareAddress = mInterfaceParams.macAddr.toByteArray();
         // TODO: ApfFilter should not generate programs until IpClient sends provisioning success.
         maybeCleanUpApfRam();
+        if (mHandleGarpFilter) {
+            final Map<Inet4Address, MacAddress> initialArpTable =
+                    mDependencies.getArpTable(mInterfaceParams.name);
+            if (initialArpTable != null) {
+                mArpTable.putAll(initialArpTable);
+            }
+        }
+
         // Install basic filters
         installNewProgram();
-
-        mRaPacketReader = new RaPacketReader(mHandler, mInterfaceParams.index);
-        // The class constructor must be called from the IpClient's handler thread
-        if (!mRaPacketReader.start()) {
-            Log.wtf(TAG, "Failed to start RaPacketReader");
-        }
 
         mMulticastReportMonitor = createMulticastReportMonitor();
         if (mMulticastReportMonitor != null) {
@@ -731,24 +720,6 @@ public class ApfFilter {
         private final Context mContext;
         public Dependencies(final Context context) {
             mContext = context;
-        }
-
-        /**
-         * Create a socket to read RAs.
-         */
-        @Nullable
-        public FileDescriptor createPacketReaderSocket(int ifIndex) {
-            FileDescriptor socket;
-            try {
-                socket = Os.socket(AF_PACKET, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-                NetworkStackUtils.attachRaFilter(socket);
-                SocketAddress addr = makePacketSocketAddress(ETH_P_IPV6, ifIndex);
-                Os.bind(socket, addr);
-            } catch (SocketException | ErrnoException e) {
-                Log.wtf(TAG, "Error starting filter", e);
-                return null;
-            }
-            return socket;
         }
 
         /**
@@ -889,6 +860,13 @@ public class ApfFilter {
          */
         public List<Inet6Address> getIPv6MulticastAddresses(@NonNull String ifname) {
             return ProcfsParsingUtils.getIpv6MulticastAddresses(ifname);
+        }
+
+        /**
+         * Loads the existing ARP table entries for the specific interface.
+         */
+        public Map<Inet4Address, MacAddress> getArpTable(@NonNull String ifname) {
+            return ProcfsParsingUtils.getArpTable(ifname);
         }
     }
 
@@ -1185,7 +1163,7 @@ public class ApfFilter {
             int length = getUint8(mPacket, offset + 2);
             long valid = getUint32(mPacket, offset + 4);
             long preferred = getUint32(mPacket, offset + 8);
-            sb.append(String.format("%s/%d %ds/%ds ", prefix, length, valid, preferred));
+            sb.append(String.format("PIO %s/%d %ds/%ds ", prefix, length, valid, preferred));
         }
 
         private void rdnssOptionToString(StringBuffer sb, int offset) {
@@ -1918,6 +1896,25 @@ public class ApfFilter {
 
     private final ArrayList<Ra> mRas = new ArrayList<>();
     private int mNumFilteredRas = 0;
+
+    // List of tracked GARPs acting as an LRU cache (up to 2 elements).
+    // Head (index 0) is the least recently used (LRU), and tail is the most recently used (MRU).
+    // Each entry stores a 22-byte slice (GARP_MATCH_LENGTH) of the ARP payload starting at
+    // ARP_OPCODE_OFFSET (offset 20) through ARP_TARGET_IP_ADDRESS_OFFSET + 4 (offset 42):
+    //
+    // +----------------+----------------+----------------+----------------+----------------+
+    // | Opcode (2B)    | SHA (6B)       | SPA (4B)       | THA (6B)       | TPA (4B)       |
+    // | [0..1]         | [2..7]         | [8..11]        | [12..17]       | [18..21]       |
+    // +----------------+----------------+----------------+----------------+----------------+
+    //
+    // The Ethernet header is excluded because routers/APs may convert broadcast to unicast.
+    // Fixed ARP fields (HTYPE, PTYPE, HLEN, PLEN) are already validated by ARP_IPV4_HEADER.
+    private static final int MAX_TRACKED_GARPS = 2;
+    private final List<byte[]> mTrackedGarps = new ArrayList<>();
+    // In-memory cache of the kernel ARP table (IPv4 address -> MAC address) for this interface
+    // (mInterfaceParams.name), initialized via /proc/net/arp and updated via Netlink neighbor
+    // events.
+    private final Map<Inet4Address, MacAddress> mArpTable = new ArrayMap<>();
     private final SparseArray<KeepalivePacket> mKeepalivePackets = new SparseArray<>();
 
     // We don't want to filter an RA for it's whole lifetime as it'll be expired by the time we ever
@@ -2067,6 +2064,8 @@ public class ApfFilter {
         // if ARP reply:
         //   if source ip is 0.0.0.0
         //     drop
+        //   if it is a GARP reply that match ARP entry:
+        //     drop
         //   if unicast (or multicast)
         //     pass
         //   if interface has no IPv4 address
@@ -2106,6 +2105,12 @@ public class ApfFilter {
         gen.addLoad32intoR0(ARP_SOURCE_IP_ADDRESS_OFFSET);
         gen.addCountAndDropIfR0Equals(IPV4_ANY_HOST_ADDRESS, DROPPED_ARP_REPLY_SPA_NO_HOST);
 
+        if (!mTrackedGarps.isEmpty()) {
+            // Drop if GARP reply matches any of the tracked GARPs.
+            gen.addLoadImmediate(R0, ARP_OPCODE_OFFSET);
+            gen.addCountAndDropIfBytesAtR0EqualsAnyOf(mTrackedGarps, DROPPED_GARP_REPLY);
+        }
+
         // Pass if non-broadcast reply.
         // This also accepts multicast arp, but we assume those don't exist.
         gen.addCountAndPassIfBytesAtOffsetNotEqual(ETH_DEST_ADDR_OFFSET, ETHER_BROADCAST,
@@ -2113,14 +2118,14 @@ public class ApfFilter {
 
         // It is a broadcast reply.
         if (mIPv4Address == null) {
-            // When there is no IPv4 address, drop GARP replies (b/29404209).
+            // Drop if ARP reply target IP is 0.0.0.0 (b/29404209).
             gen.addLoad32intoR0(ARP_TARGET_IP_ADDRESS_OFFSET);
-            gen.addCountAndDropIfR0Equals(IPV4_ANY_HOST_ADDRESS, DROPPED_GARP_REPLY);
+            gen.addCountAndDropIfR0Equals(IPV4_ANY_HOST_ADDRESS, DROPPED_ARP_REPLY_TPA_NO_HOST);
         } else {
             // When there is an IPv4 address, drop broadcast replies with a different target IPv4
             // address.
             gen.addLoad32intoR0(ARP_TARGET_IP_ADDRESS_OFFSET);
-            gen.addCountAndDropIfR0NotEquals(bytesToBEInt(mIPv4Address), DROPPED_ARP_OTHER_HOST);
+            gen.addCountAndDropIfR0NotEquals(getBEInt32(mIPv4Address), DROPPED_ARP_OTHER_HOST);
         }
         gen.addCountAndPass(PASSED_ARP_BROADCAST_REPLY);
 
@@ -2131,7 +2136,7 @@ public class ApfFilter {
             // When there is an IPv4 address, drop unicast/broadcast requests with a different
             // target IPv4 address.
             gen.addLoad32intoR0(ARP_TARGET_IP_ADDRESS_OFFSET);
-            gen.addCountAndDropIfR0NotEquals(bytesToBEInt(mIPv4Address), DROPPED_ARP_OTHER_HOST);
+            gen.addCountAndDropIfR0NotEquals(getBEInt32(mIPv4Address), DROPPED_ARP_OTHER_HOST);
 
             if (enableArpOffload()) {
                 ApfV6GeneratorBase<?> v6Gen = (ApfV6GeneratorBase<?>) gen;
@@ -2238,14 +2243,16 @@ public class ApfFilter {
      *
      * @param gen the APF generator to generate the filter code
      * @param labelCheckMdnsReplyFilter the label to jump to for checking the mDNS reply filter
+     * @param failOpen whether to fail-open to pass all mDNS reply packets
      */
     private void generateMdnsReplyFilter(
             final ApfV6GeneratorBase<?> gen,
-            short labelCheckMdnsReplyFilter) throws IllegalInstructionException {
+            short labelCheckMdnsReplyFilter,
+            boolean failOpen) throws IllegalInstructionException {
 
         gen.defineLabel(labelCheckMdnsReplyFilter);
         // fail-open to pass all reply packets where the RAM is not enough
-        if (!mMulticastFilter || mMdnsReplyFilterFailOpen) {
+        if (!mMulticastFilter || failOpen) {
             gen.addCountAndPass(PASSED_MDNS);
             return;
         }
@@ -2531,11 +2538,11 @@ public class ApfFilter {
         // If any NAT-T keepalive filter matches, drop
         generateV4NattKeepaliveFilters(gen);
 
-        generateV4TcpUdpPortFilter(gen);
-
         if (enableIpv4PingOffload()) {
             generateUnicastIpv4PingOffload((ApfV6GeneratorBase<?>) gen);
         }
+
+        generateV4TcpUdpPortFilter(gen);
 
         if (mMulticastFilter) {
             // Otherwise, this is an IPv4 unicast, pass
@@ -3774,22 +3781,34 @@ public class ApfFilter {
         // - R1 is safe from clobbering by these instructions in APFv6, allowing its preloaded
         // value to be used reliably.
         // - low power standby port filtering is only supported in APFv6+.
-        gen.addLoadFromMemory(R1, MemorySlot.IPV4_HEADER_SIZE);
 
-        final short skipTcp = gen.getUniqueLabel();
-
-        // Check it's TCP and not a fragment (or is the initial fragment).
-        gen.addJumpIfNotUnfragmentedIPv4Protocol(IPPROTO_TCP, skipTcp);
-
-        // Drop if destination port is 7.
-        gen.addLoad16R1IndexedIntoR0(TCP_UDP_DESTINATION_PORT_OFFSET);
-        gen.addCountAndDropIfR0Equals(ECHO_PORT, DROPPED_IPV4_TCP_PORT7_UNICAST);
-
-        // low power standby port filter is only enabled in APFv6+.
         if (!enableHandleLowPowerStandbyPortsFilter()) {
+            gen.addLoadFromMemory(R1, MemorySlot.IPV4_HEADER_SIZE);
+            final short skipTcp = gen.getUniqueLabel();
+            // Check it's TCP and not a fragment (or is the initial fragment).
+            gen.addJumpIfNotUnfragmentedIPv4Protocol(IPPROTO_TCP, skipTcp);
+
+            // Drop if destination port is 7.
+            gen.addLoad16R1IndexedIntoR0(TCP_UDP_DESTINATION_PORT_OFFSET);
+            gen.addCountAndDropIfR0Equals(ECHO_PORT, DROPPED_IPV4_TCP_PORT7_UNICAST);
             gen.defineLabel(skipTcp);
+            // Check it's UDP and not a fragment (or is the initial fragment).
+            final short skipUdp = gen.getUniqueLabel();
+            gen.addJumpIfNotUnfragmentedIPv4Protocol(IPPROTO_UDP, skipUdp);
+            // Drop if destination port is 137.
+            gen.addLoad16R1IndexedIntoR0(TCP_UDP_DESTINATION_PORT_OFFSET);
+            gen.addCountAndDropIfR0Equals(NBNS_PORT, DROPPED_IPV4_UDP_NBNS);
+            gen.defineLabel(skipUdp);
             return;
         }
+
+        // Note: we don't need a specific port filter in low-power standby mode, as the TCP/UDP
+        // filter in this mode is based on a port allowlist.
+        gen.addLoadFromMemory(R1, MemorySlot.IPV4_HEADER_SIZE);
+        final short skipTcp = gen.getUniqueLabel();
+        // Check it's TCP and not a fragment (or is the initial fragment).
+        gen.addJumpIfNotUnfragmentedIPv4Protocol(IPPROTO_TCP, skipTcp);
+        gen.addLoad16R1IndexedIntoR0(TCP_UDP_DESTINATION_PORT_OFFSET);
 
         // APFv6+ guaranteed, R1 is not clobbered
 
@@ -4206,13 +4225,7 @@ public class ApfFilter {
         final ApfV6GeneratorBase<?> gen = (ApfV6GeneratorBase<?>) createApfGenerator();
         final int before = gen.programLengthOverEstimate();
         final short label = gen.getUniqueLabel();
-        final boolean oldFailOpen = mMdnsReplyFilterFailOpen;
-        mMdnsReplyFilterFailOpen = failOpen;
-        try {
-            generateMdnsReplyFilter(gen, label);
-        } finally {
-            mMdnsReplyFilterFailOpen = oldFailOpen;
-        }
+        generateMdnsReplyFilter(gen, label, failOpen);
         return gen.programLengthOverEstimate() - before;
     }
 
@@ -4432,7 +4445,8 @@ public class ApfFilter {
             }
 
             if (enableMdns4Filter() || enableMdns6Filter()) {
-                generateMdnsReplyFilter((ApfV6GeneratorBase<?>) gen, labelCheckMdnsReplyFilter);
+                generateMdnsReplyFilter((ApfV6GeneratorBase<?>) gen, labelCheckMdnsReplyFilter,
+                        mMdnsReplyFilterFailOpen);
             }
 
             mNumFilteredRas = rasToFilter.size();
@@ -4481,6 +4495,188 @@ public class ApfFilter {
 
     private int getMinForPositiveValue(int oldMinValue, int value) {
         return (int) getMinForPositiveValue((long) oldMinValue, (long) value);
+    }
+
+    /**
+     * Utility method to determine if a raw packet is a gratuitous ARP (GARP) reply.
+     * A GARP reply is an ARP reply packet (opcode == 2) where the sender protocol
+     * address (SPA) equals the target protocol address (TPA) and SPA != 0.0.0.0.
+     *
+     * @param packet the raw packet bytes.
+     * @param length the length of the packet.
+     * @return true if the packet is a GARP reply, false otherwise.
+     */
+    @VisibleForTesting
+    public static boolean isGarpReplyPacket(@NonNull byte[] packet, int length) {
+        if (length < ARP_TARGET_IP_ADDRESS_OFFSET + IPV4_ADDR_LEN
+                || packet.length < length) {
+            return false;
+        }
+        if (getBEUInt16(packet, ETH_ETHERTYPE_OFFSET) != ETH_P_ARP) return false;
+        for (int i = 0; i < ARP_IPV4_HEADER.length; i++) {
+            if (packet[ARP_HEADER_OFFSET + i] != ARP_IPV4_HEADER[i]) return false;
+        }
+        if (getBEUInt16(packet, ARP_OPCODE_OFFSET) != ARP_OPCODE_REPLY) return false;
+
+        final int spa = getBEInt32(packet, ARP_SOURCE_IP_ADDRESS_OFFSET);
+        final int tpa = getBEInt32(packet, ARP_TARGET_IP_ADDRESS_OFFSET);
+        return spa != IPV4_ANY_HOST_ADDRESS && spa == tpa;
+    }
+
+    private boolean enableGarpFilter() {
+        // GARP handling only makes sense once the interface is IPv4-provisioned;
+        // before that, ARP requests (including GARPs) already pass.
+        return mHandleGarpFilter && !mHasClat && mIPv4Address != null;
+    }
+
+    private byte[] findTrackedGarp(byte[] payload) {
+        for (byte[] tracked : mTrackedGarps) {
+            if (Arrays.equals(tracked, payload)) {
+                return tracked;
+            }
+        }
+        return null;
+    }
+
+    private boolean isArpEntryValidAndMatches(byte[] payload) {
+        final Inet4Address spa = intToInet4AddressHTH(
+                getBEInt32(payload, ARP_SOURCE_IP_ADDRESS_OFFSET - ARP_OPCODE_OFFSET));
+        final MacAddress sha = MacAddress.fromBytes(
+                Arrays.copyOfRange(payload,
+                        ARP_SENDER_HARDWARE_ADDRESS_OFFSET - ARP_OPCODE_OFFSET,
+                        ARP_SENDER_HARDWARE_ADDRESS_OFFSET - ARP_OPCODE_OFFSET + ETHER_ADDR_LEN));
+        return sha.equals(mArpTable.get(spa));
+    }
+
+    private boolean evictTrackedGarpForIp(@NonNull Inet4Address ip) {
+        boolean removed = false;
+        for (int i = mTrackedGarps.size() - 1; i >= 0; i--) {
+            final byte[] tracked = mTrackedGarps.get(i);
+            final Inet4Address trackedSpa = intToInet4AddressHTH(
+                    getBEInt32(tracked, ARP_SOURCE_IP_ADDRESS_OFFSET - ARP_OPCODE_OFFSET));
+            if (ip.equals(trackedSpa)) {
+                mTrackedGarps.remove(i);
+                removed = true;
+                log("Evicted tracked GARP for IP " + ip.getHostAddress() + ": "
+                        + HexDump.toHexString(tracked));
+            }
+        }
+        return removed;
+    }
+
+    /**
+     * Consumes a neighbor event from IpNeighborMonitor.
+     * Must be called on the IpClient's handler thread.
+     */
+    public void onNeighborEvent(@NonNull NeighborEvent event) {
+        // Maintaining mArpTable only requires mHandleGarpFilter to be enabled. Keeping mArpTable
+        // up-to-date even before IPv4 is provisioned or while CLAT is active ensures the table is
+        // ready as soon as enableGarpFilter() becomes true.
+        if (!mHandleGarpFilter) return;
+        if (!(event.ip instanceof Inet4Address)) return;
+
+        final Inet4Address ip = (Inet4Address) event.ip;
+        final boolean changed;
+
+        // Maintain the in-memory ARP table based on Netlink neighbor events:
+        // - When a neighbor is valid and has a MAC address, update mArpTable with the current
+        //   mapping.
+        // - When a neighbor is deleted (RTM_DELNEIGH) or invalid (e.g. NUD_FAILED), remove it from
+        //   mArpTable.
+        if (event.isValid() && event.macAddr != null) {
+            final MacAddress prevMac = mArpTable.put(ip, event.macAddr);
+            if (prevMac != null && !prevMac.equals(event.macAddr)) {
+                changed = evictTrackedGarpForIp(ip);
+            } else {
+                changed = false;
+            }
+        } else {
+            mArpTable.remove(ip);
+            changed = evictTrackedGarpForIp(ip);
+        }
+
+        // Only reinstall the APF program if mTrackedGarps was modified (i.e. a tracked GARP
+        // was evicted due to MAC change, failure, or neighbor deletion). Adding or refreshing
+        // entries in mArpTable does not alter mTrackedGarps and therefore generates the exact
+        // same bytecode, so reinstalling the program on every ARP table update is unnecessary.
+        if (changed) {
+            if (mTokenBucket.get()) {
+                installNewProgram();
+            } else {
+                log("Failed to install prog for GARP on neighbor event, too many updates.");
+            }
+        }
+    }
+
+    /**
+     * Processes a raw packet received on the interface. If it is a gratuitous
+     * ARP (GARP) reply announcement, checks if it matches a valid ARP entry in the
+     * in-memory ARP table. If it matches, tracks it in an LRU cache (up to two entries)
+     * and installs a new filter program to filter out GARP.
+     * Must be called on the IpClient's handler thread.
+     */
+    public void processGarp(byte[] packet, int length) {
+        if (!enableGarpFilter()) return;
+
+        final byte[] payload = Arrays.copyOfRange(packet, ARP_OPCODE_OFFSET,
+                ARP_OPCODE_OFFSET + GARP_MATCH_LENGTH);
+
+        final byte[] existing = findTrackedGarp(payload);
+        if (existing != null) {
+            mTrackedGarps.remove(existing);
+            mTrackedGarps.add(existing);
+            return;
+        }
+
+        if (isArpEntryValidAndMatches(payload)) {
+            mTrackedGarps.add(payload);
+            if (mTrackedGarps.size() > MAX_TRACKED_GARPS) {
+                mTrackedGarps.remove(0);
+            }
+            log("Tracking GARP: " + HexDump.toHexString(payload));
+            if (mTokenBucket.get()) {
+                installNewProgram();
+            } else {
+                log("Failed to install prog for GARP, too many updates.");
+            }
+        }
+    }
+
+    /**
+     * Determine if a packet is an ICMPv6 Router Advertisement packet.
+     *
+     * @param packet the raw packet bytes.
+     * @param length the length of the packet.
+     * @return true if the packet is an ICMPv6 Router Advertisement, false otherwise.
+     */
+    @VisibleForTesting
+    public static boolean isRaPacket(@NonNull byte[] packet, int length) {
+        if (length < ICMP6_TYPE_OFFSET + 1 || packet.length < length) {
+            return false;
+        }
+        return getBEUInt16(packet, ETH_ETHERTYPE_OFFSET) == ETH_P_IPV6
+                && uint8(packet[IPV6_NEXT_HEADER_OFFSET]) == IPPROTO_ICMPV6
+                && uint8(packet[ICMP6_TYPE_OFFSET]) == ICMPV6_ROUTER_ADVERTISEMENT;
+    }
+
+    /**
+     * Processes a raw packet received on the interface.
+     * This method receives all packets captured by ConnectivityPacketTracker (which includes
+     * ARP, DHCP, and IPv6 RS/RA/NS/NA packets). The implementation is expected to filter
+     * for packets of interest (e.g. GARP).
+     *
+     * @param packet the raw packet bytes. The array MUST NOT be mutated.
+     * @param length the length of the packet.
+     */
+    public void processRawPacket(byte[] packet, int length) {
+        if (isRaPacket(packet, length)) {
+            processRa(packet, length);
+            return;
+        }
+        if (isGarpReplyPacket(packet, length)) {
+            processGarp(packet, length);
+            return;
+        }
     }
 
     /**
@@ -4688,7 +4884,6 @@ public class ApfFilter {
     public void shutdown() {
         collectAndSendMetrics();
         // The shutdown() must be called from the IpClient's handler thread
-        mRaPacketReader.stop();
         mRas.clear();
         mDependencies.removeBroadcastReceiver(mDeviceIdleReceiver);
         if (SdkLevel.isAtLeastV() && mLowPowerStandbyPortsSubscriber != null) {
@@ -4783,6 +4978,9 @@ public class ApfFilter {
         }
         if (isValidMtu) {
             mInterfaceMtu = newMtu;
+        }
+        if (!Arrays.equals(addr, mIPv4Address)) {
+            mTrackedGarps.clear();
         }
         mIPv4Address = addr;
         mIPv4PrefixLength = prefix;
@@ -5094,8 +5292,15 @@ public class ApfFilter {
         pw.println();
         pw.println("Mdns query filters:");
         pw.increaseIndent();
-        if (mNumOfMdnsRuleToOffload == -1) {
-            pw.println("pass all mDNS packet");
+        if (mOffloadRules.isEmpty()) {
+            pw.println("no mDNS query filters");
+        } else if (mNumOfMdnsRuleToOffload == -1) {
+            pw.println("fail-open (insufficient APF RAM, passing all mDNS queries):");
+            pw.increaseIndent();
+            for (MdnsOffloadRule rule : mOffloadRules) {
+                pw.println(String.format("unfitted service: %s", rule.mFullServiceName));
+            }
+            pw.decreaseIndent();
         } else {
             for (int i = 0; i < mOffloadRules.size(); ++i) {
                 final MdnsOffloadRule rule = mOffloadRules.get(i);
@@ -5112,12 +5317,25 @@ public class ApfFilter {
         pw.println();
         pw.println("Mdns reply allowed:");
         pw.increaseIndent();
-        if (isIgnoreMdnsReplyFilter()) {
+        if (mFilterRules.isEmpty()) {
+            pw.println("no mDNS reply filters");
+        } else if (isIgnoreMdnsReplyFilter()) {
             pw.println("pass all mDNS reply packets");
         } else {
             for (MdnsOffloadRule rule: mFilterRules) {
                 pw.println(String.format("allowed service: %s", rule.mFullServiceName));
             }
+        }
+        pw.decreaseIndent();
+        pw.println();
+        pw.println("Tracked GARP filters:");
+        pw.increaseIndent();
+        if (!mTrackedGarps.isEmpty()) {
+            for (byte[] payload : mTrackedGarps) {
+                pw.println("payload: " + HexDump.toHexString(payload));
+            }
+        } else {
+            pw.println("(none)");
         }
         pw.decreaseIndent();
         pw.println();
@@ -5248,7 +5466,7 @@ public class ApfFilter {
     // TODO: move to android.net.NetworkUtils
     @VisibleForTesting
     public static int ipv4BroadcastAddress(byte[] addrBytes, int prefixLength) {
-        return bytesToBEInt(addrBytes) | (int) (Integer.toUnsignedLong(-1) >>> prefixLength);
+        return getBEInt32(addrBytes) | (int) (Integer.toUnsignedLong(-1) >>> prefixLength);
     }
 
     private static int uint8(byte b) {
@@ -5267,11 +5485,19 @@ public class ApfFilter {
         return uint8(buffer.get(position));
     }
 
-    private static int bytesToBEInt(byte[] bytes) {
-        return (uint8(bytes[0]) << 24)
-                + (uint8(bytes[1]) << 16)
-                + (uint8(bytes[2]) << 8)
-                + (uint8(bytes[3]));
+    private static int getBEInt32(byte[] bytes) {
+        return getBEInt32(bytes, 0);
+    }
+
+    private static int getBEUInt16(byte[] bytes, int position) {
+        return (uint8(bytes[position]) << 8) | uint8(bytes[position + 1]);
+    }
+
+    private static int getBEInt32(byte[] bytes, int position) {
+        return (uint8(bytes[position]) << 24)
+                | (uint8(bytes[position + 1]) << 16)
+                | (uint8(bytes[position + 2]) << 8)
+                | uint8(bytes[position + 3]);
     }
 
     private void sendNetworkQuirkMetrics(final NetworkQuirkEvent event) {

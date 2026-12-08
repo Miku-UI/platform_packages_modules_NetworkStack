@@ -18,6 +18,7 @@ package android.net.apf;
 import static android.net.apf.BaseApfGenerator.Rbit.Rbit1;
 import static android.net.apf.BaseApfGenerator.Register.R0;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -27,9 +28,8 @@ import java.util.Set;
 
 /**
  * APFv6 assembler/generator. A tool for generating an APFv6 program.
- *
- * @hide
  */
+@Hide
 public final class ApfV6Generator extends ApfV6GeneratorBase<ApfV6Generator> {
     /**
      * Returns true if we support the specified {@code version}, otherwise false.

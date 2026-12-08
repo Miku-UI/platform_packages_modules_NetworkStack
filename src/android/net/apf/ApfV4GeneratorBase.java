@@ -29,6 +29,7 @@ import static android.net.apf.BaseApfGenerator.Register.R1;
 
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ROUTER_ADVERTISEMENT;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 import com.android.internal.annotations.VisibleForTesting;
@@ -48,9 +49,8 @@ import java.util.Set;
  * implementations in generator instances.
  *
  * @param <Type> the generator class
- *
- * @hide
  */
+@Hide
 public abstract class ApfV4GeneratorBase<Type extends ApfV4GeneratorBase<Type>> extends
         BaseApfGenerator {
 

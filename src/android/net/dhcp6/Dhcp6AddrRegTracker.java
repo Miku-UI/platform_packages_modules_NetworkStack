@@ -18,6 +18,7 @@ package android.net.dhcp6;
 
 import static android.system.OsConstants.RT_SCOPE_UNIVERSE;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.AlarmManager;
@@ -89,8 +90,8 @@ import java.util.stream.Collectors;
  * Message coalescing as described in RFC9686 is explicitly unsupported, because it is unclear how
  * the code should interact with retries. Realistically, address lifetimes are already synchronized,
  * so that coalescing would not be particularly useful anyway.
- * @hide
  */
+@Hide
 public class Dhcp6AddrRegTracker {
     private static final String TAG = Dhcp6AddrRegTracker.class.getSimpleName();
     private static final boolean DBG = false;

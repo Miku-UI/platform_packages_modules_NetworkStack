@@ -19,6 +19,8 @@ import static android.net.apf.BaseApfGenerator.Rbit.Rbit0;
 import static android.net.apf.BaseApfGenerator.Rbit.Rbit1;
 import static android.net.apf.BaseApfGenerator.Register.R0;
 
+import android.annotation.Hide;
+
 import androidx.annotation.NonNull;
 
 import java.util.ArrayList;
@@ -29,9 +31,8 @@ import java.util.Set;
  * The abstract class for APFv6.1 assembler/generator.
  *
  * @param <Type> the generator class
- *
- * @hide
  */
+@Hide
 public abstract class ApfV61GeneratorBase<Type extends ApfV61GeneratorBase<Type>> extends
             ApfV6GeneratorBase<Type> {
 

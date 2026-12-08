@@ -16,6 +16,7 @@
 
 package android.net.shared;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 import java.lang.reflect.Array;
@@ -25,8 +26,8 @@ import java.util.function.Function;
 
 /**
  * Utility methods to help convert to/from stable parcelables.
- * @hide
  */
+@Hide
 public final class ParcelableUtil {
     // Below methods could be implemented easily with streams, but streams are frowned upon in
     // frameworks code.

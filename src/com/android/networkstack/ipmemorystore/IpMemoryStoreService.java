@@ -24,6 +24,7 @@ import static android.net.ipmemorystore.Status.SUCCESS;
 import static com.android.networkstack.ipmemorystore.IpMemoryStoreDatabase.EXPIRY_ERROR;
 import static com.android.networkstack.ipmemorystore.RegularMaintenanceJobService.InterruptMaintenance;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.database.SQLException;
 import android.database.sqlite.SQLiteDatabase;
@@ -58,9 +59,8 @@ import java.util.concurrent.Executors;
  * This component offers specialized services for network components to store and retrieve
  * knowledge about networks, and provides intelligence that groups level 2 networks together
  * into level 3 networks.
- *
- * @hide
  */
+@Hide
 public class IpMemoryStoreService extends IIpMemoryStore.Stub {
     private static final String TAG = IpMemoryStoreService.class.getSimpleName();
     private static final int DATABASE_SIZE_THRESHOLD = 10 * 1024 * 1024; //10MB

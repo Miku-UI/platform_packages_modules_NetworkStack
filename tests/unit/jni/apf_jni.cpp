@@ -15,9 +15,9 @@
  */
 
 #include <android/log.h>
+#include <jni.h>
 #include <nativehelper/JNIHelp.h>
 #include <nativehelper/ScopedUtfChars.h>
-#include <jni.h>
 #include <pcap.h>
 #include <stdlib.h>
 #include <string>
@@ -26,19 +26,16 @@
 #include "disassembler.h"
 #include "nativehelper/scoped_primitive_array.h"
 
-#include "next/test_buf_allocator.h"
 #include "apflib.h"
+#include "next/test_buf_allocator.h"
 
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 #define LOG_TAG "ApfJniUtils"
 
-
 // JNI function acting as simply call-through to native APF interpreter.
-static jint
-com_android_server_ApfTest_apfSimulate(JNIEnv* env, jclass, jint apf_version,
-                                       jbyteArray jprogram, jbyteArray jpacket,
-                                       jbyteArray jdata, jint filter_age) {
-
+static jint com_android_server_ApfTest_apfSimulate(JNIEnv *env, jclass, jint apf_version,
+                                                   jbyteArray jprogram, jbyteArray jpacket,
+                                                   jbyteArray jdata, jint filter_age) {
     ScopedByteArrayRO packet(env, jpacket);
     uint32_t packet_len = (uint32_t)packet.size();
     uint32_t program_len = env->GetArrayLength(jprogram);
@@ -53,11 +50,12 @@ com_android_server_ApfTest_apfSimulate(JNIEnv* env, jclass, jint apf_version,
         uint32_t builtin_counters = (apf_version >= 6100) ? 6 : 5;
         uint32_t required_data_len = builtin_counters * sizeof(uint32_t);
         if (data_len < required_data_len) ram_len = program_len + required_data_len;
-        ram_len += 3; ram_len &= ~3;
+        ram_len += 3;
+        ram_len &= ~3;
         if (apf_version >= 6100 && ram_len < 1024) ram_len = 1024;
     }
     std::vector<uint32_t> buf((ram_len + 3) / 4, 0);
-    jbyte* jbuf = reinterpret_cast<jbyte*>(buf.data());
+    jbyte *jbuf = reinterpret_cast<jbyte *>(buf.data());
 
     env->GetByteArrayRegion(jprogram, 0, program_len, jbuf);
     if (jdata) {
@@ -65,10 +63,9 @@ com_android_server_ApfTest_apfSimulate(JNIEnv* env, jclass, jint apf_version,
         env->GetByteArrayRegion(jdata, 0, data_len, jbuf + ram_len - data_len);
     }
 
-    jint result = apf_run_generic(
-        apf_version, buf.data(), program_len, ram_len,
-        reinterpret_cast<const uint8_t *>(packet.get()), packet_len,
-        filter_age << 14);
+    jint result = apf_run_generic(apf_version, buf.data(), program_len, ram_len,
+                                  reinterpret_cast<const uint8_t *>(packet.get()), packet_len,
+                                  filter_age << 14);
 
     if (jdata) {
         env->SetByteArrayRegion(jdata, 0, data_len, jbuf + ram_len - data_len);
@@ -79,38 +76,36 @@ com_android_server_ApfTest_apfSimulate(JNIEnv* env, jclass, jint apf_version,
 
 class ScopedPcap {
   public:
-    explicit ScopedPcap(pcap_t* pcap) : pcap_ptr(pcap) {}
-    ~ScopedPcap() {
-        pcap_close(pcap_ptr);
-    }
+    explicit ScopedPcap(pcap_t *pcap) : pcap_ptr(pcap) {}
+    ~ScopedPcap() { pcap_close(pcap_ptr); }
 
-    pcap_t* get() const { return pcap_ptr; };
+    pcap_t *get() const { return pcap_ptr; };
+
   private:
-    pcap_t* const pcap_ptr;
+    pcap_t *const pcap_ptr;
 };
 
 class ScopedFILE {
   public:
-    explicit ScopedFILE(FILE* fp) : file(fp) {}
-    ~ScopedFILE() {
-        fclose(file);
-    }
+    explicit ScopedFILE(FILE *fp) : file(fp) {}
+    ~ScopedFILE() { fclose(file); }
 
-    FILE* get() const { return file; };
+    FILE *get() const { return file; };
+
   private:
-    FILE* const file;
+    FILE *const file;
 };
 
-static void throwException(JNIEnv* env, const std::string& error) {
+static void throwException(JNIEnv *env, const std::string &error) {
     jclass newExcCls = env->FindClass("java/lang/IllegalStateException");
     if (newExcCls == 0) {
-      abort();
-      return;
+        abort();
+        return;
     }
     env->ThrowNew(newExcCls, error.c_str());
 }
 
-static jstring com_android_server_ApfTest_compileToBpf(JNIEnv* env, jclass, jstring jfilter) {
+static jstring com_android_server_ApfTest_compileToBpf(JNIEnv *env, jclass, jstring jfilter) {
     ScopedUtfChars filter(env, jfilter);
     std::string bpf_string;
     ScopedPcap pcap(pcap_open_dead(DLT_EN10MB, 65535));
@@ -127,7 +122,7 @@ static jstring com_android_server_ApfTest_compileToBpf(JNIEnv* env, jclass, jstr
     }
 
     // Translate BPF program to human-readable format
-    const struct bpf_insn* insn = bpf.bf_insns;
+    const struct bpf_insn *insn = bpf.bf_insns;
     for (uint32_t i = 0; i < bpf.bf_len; i++) {
         bpf_string += bpf_image(insn++, i);
         bpf_string += "\n";
@@ -136,18 +131,21 @@ static jstring com_android_server_ApfTest_compileToBpf(JNIEnv* env, jclass, jstr
     return env->NewStringUTF(bpf_string.c_str());
 }
 
-static jboolean com_android_server_ApfTest_compareBpfApf(
-    JNIEnv* env, jclass, jint apf_version, jstring jfilter,
-    jstring jpcap_filename, jbyteArray japf_program) {
+static jboolean com_android_server_ApfTest_compareBpfApf(JNIEnv *env, jclass, jint apf_version,
+                                                         jstring jfilter, jstring jpcap_filename,
+                                                         jbyteArray japf_program) {
     ScopedUtfChars filter(env, jfilter);
     ScopedUtfChars pcap_filename(env, jpcap_filename);
     uint32_t program_len = env->GetArrayLength(japf_program);
     uint32_t data_len = (apf_version > 4) ? 20 : 0;
     uint32_t ram_len = program_len + data_len;
-    if (apf_version > 4) { ram_len += 3; ram_len &= ~3; }
+    if (apf_version > 4) {
+        ram_len += 3;
+        ram_len &= ~3;
+    }
     std::vector<uint32_t> apf_program((ram_len + 3) / 4, 0);
     env->GetByteArrayRegion(japf_program, 0, program_len,
-                            reinterpret_cast<jbyte*>(apf_program.data()));
+                            reinterpret_cast<jbyte *>(apf_program.data()));
 
     // Open pcap file for BPF filtering
     ScopedFILE bpf_fp(fopen(pcap_filename.c_str(), "rb"));
@@ -182,61 +180,54 @@ static jboolean com_android_server_ApfTest_compareBpfApf(
     while (1) {
         pcap_pkthdr bpf_header, apf_header;
         // Run BPF filter to the next matching packet.
-        const uint8_t* bpf_packet = pcap_next(bpf_pcap.get(), &bpf_header);
+        const uint8_t *bpf_packet = pcap_next(bpf_pcap.get(), &bpf_header);
 
         // Run APF filter to the next matching packet.
-        const uint8_t* apf_packet;
+        const uint8_t *apf_packet;
         do {
             apf_packet = pcap_next(apf_pcap.get(), &apf_header);
-        } while (apf_packet != NULL && !apf_run_generic(apf_version,
-                apf_program.data(), program_len, ram_len,
-                apf_packet, apf_header.len, 0 /* filter_age */));
+        } while (apf_packet != NULL &&
+                 !apf_run_generic(apf_version, apf_program.data(), program_len, ram_len, apf_packet,
+                                  apf_header.len, 0 /* filter_age */));
 
         // Make sure both filters matched the same packet.
-        if (apf_packet == NULL && bpf_packet == NULL)
-            break;
-        if (apf_packet == NULL || bpf_packet == NULL)
-            return false;
-        if (apf_header.len != bpf_header.len ||
-                apf_header.ts.tv_sec != bpf_header.ts.tv_sec ||
-                apf_header.ts.tv_usec != bpf_header.ts.tv_usec ||
-                memcmp(apf_packet, bpf_packet, apf_header.len))
+        if (apf_packet == NULL && bpf_packet == NULL) break;
+        if (apf_packet == NULL || bpf_packet == NULL) return false;
+        if (apf_header.len != bpf_header.len || apf_header.ts.tv_sec != bpf_header.ts.tv_sec ||
+            apf_header.ts.tv_usec != bpf_header.ts.tv_usec ||
+            memcmp(apf_packet, bpf_packet, apf_header.len))
             return false;
     }
     return true;
 }
 
-static jobjectArray com_android_server_ApfTest_disassembleApf(
-    JNIEnv* env, jclass, jbyteArray jprogram) {
+static jobjectArray com_android_server_ApfTest_disassembleApf(JNIEnv *env, jclass,
+                                                              jbyteArray jprogram) {
     uint32_t program_len = env->GetArrayLength(jprogram);
     std::vector<uint8_t> buf(program_len, 0);
 
-    env->GetByteArrayRegion(jprogram, 0, program_len,
-                            reinterpret_cast<jbyte*>(buf.data()));
+    env->GetByteArrayRegion(jprogram, 0, program_len, reinterpret_cast<jbyte *>(buf.data()));
     std::vector<std::string> disassemble_output;
     for (uint32_t pc = 0; pc < program_len;) {
-      // TODO: Implement proper selection of APFv4 or APFv6 code for
-      // disassembly.
-      const disas_ret ret =
-          apf_disassemble(buf.data(), program_len, &pc, true /* is_v6*/);
-      disassemble_output.emplace_back(ret.content);
+        // TODO: Implement proper selection of APFv4 or APFv6 code for
+        // disassembly.
+        const disas_ret ret = apf_disassemble(buf.data(), program_len, &pc, true /* is_v6*/);
+        disassemble_output.emplace_back(ret.content);
     }
     jclass stringClass = env->FindClass("java/lang/String");
     jobjectArray disassembleOutput =
         env->NewObjectArray(disassemble_output.size(), stringClass, nullptr);
 
-    for (jsize i = 0; i < (jsize) disassemble_output.size(); i++) {
-         jstring j_disassemble_output =
-             env->NewStringUTF(disassemble_output[i].c_str());
-         env->SetObjectArrayElement(disassembleOutput, i, j_disassemble_output);
-         env->DeleteLocalRef(j_disassemble_output);
+    for (jsize i = 0; i < (jsize)disassemble_output.size(); i++) {
+        jstring j_disassemble_output = env->NewStringUTF(disassemble_output[i].c_str());
+        env->SetObjectArrayElement(disassembleOutput, i, j_disassemble_output);
+        env->DeleteLocalRef(j_disassemble_output);
     }
 
     return disassembleOutput;
 }
 
-static jobjectArray com_android_server_ApfTest_getAllTransmittedPackets(JNIEnv* env,
-                                                                        jclass) {
+static jobjectArray com_android_server_ApfTest_getAllTransmittedPackets(JNIEnv *env, jclass) {
     jclass arrayListClass = env->FindClass("java/util/ArrayList");
     jmethodID arrayListConstructor = env->GetMethodID(arrayListClass, "<init>", "()V");
     jobject arrayList = env->NewObject(arrayListClass, arrayListConstructor);
@@ -244,13 +235,12 @@ static jobjectArray com_android_server_ApfTest_getAllTransmittedPackets(JNIEnv* 
     jmethodID addMethod = env->GetMethodID(arrayListClass, "add", "(Ljava/lang/Object;)Z");
     packet_buffer *ptr = head;
     while (ptr) {
-        jbyteArray jdata = env->NewByteArray((jint) ptr->len);
+        jbyteArray jdata = env->NewByteArray((jint)ptr->len);
         if (jdata == NULL) {
             return static_cast<jobjectArray>(arrayList);
         }
 
-        env->SetByteArrayRegion(jdata, 0, (jint) ptr->len,
-                                reinterpret_cast<jbyte*>(ptr->data));
+        env->SetByteArrayRegion(jdata, 0, (jint)ptr->len, reinterpret_cast<jbyte *>(ptr->data));
         env->CallBooleanMethod(arrayList, addMethod, jdata);
         env->DeleteLocalRef(jdata);
 
@@ -262,8 +252,8 @@ static jobjectArray com_android_server_ApfTest_getAllTransmittedPackets(JNIEnv* 
 }
 
 void com_android_server_ApfTest_resetTransmittedPacketMemory(JNIEnv, jclass) {
-    packet_buffer* current = head;
-    packet_buffer* tmp = NULL;
+    packet_buffer *current = head;
+    packet_buffer *tmp = NULL;
     while (current) {
         tmp = current->next;
         free(current);
@@ -274,16 +264,15 @@ void com_android_server_ApfTest_resetTransmittedPacketMemory(JNIEnv, jclass) {
     tail = NULL;
 }
 
-extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
+extern "C" jint JNI_OnLoad(JavaVM *vm, void *) {
     JNIEnv *env;
-    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+    if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "ERROR: GetEnv failed");
         return -1;
     }
 
     static JNINativeMethod gMethods[] = {
-        {"apfSimulate", "(I[B[B[BI)I",
-         (void *)com_android_server_ApfTest_apfSimulate},
+        {"apfSimulate", "(I[B[B[BI)I", (void *)com_android_server_ApfTest_apfSimulate},
         {"compileToBpf", "(Ljava/lang/String;)Ljava/lang/String;",
          (void *)com_android_server_ApfTest_compileToBpf},
         {"compareBpfApf", "(ILjava/lang/String;Ljava/lang/String;[B)Z",
@@ -296,8 +285,7 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void*) {
          (void *)com_android_server_ApfTest_resetTransmittedPacketMemory},
     };
 
-    jniRegisterNativeMethods(env, "android/net/apf/ApfJniUtils",
-            gMethods, ARRAY_SIZE(gMethods));
+    jniRegisterNativeMethods(env, "android/net/apf/ApfJniUtils", gMethods, ARRAY_SIZE(gMethods));
 
     return JNI_VERSION_1_6;
 }

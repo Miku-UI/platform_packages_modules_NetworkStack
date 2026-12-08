@@ -20,6 +20,7 @@ import static android.net.apf.BaseApfGenerator.Rbit.Rbit0;
 import static android.net.apf.BaseApfGenerator.Rbit.Rbit1;
 import static android.net.apf.BaseApfGenerator.Register.R0;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.util.SparseArray;
 
@@ -32,9 +33,8 @@ import java.util.Objects;
 
 /**
  * The base class for APF assembler/generator.
- *
- * @hide
  */
+@Hide
 public abstract class BaseApfGenerator {
 
     public BaseApfGenerator(int version, int ramSize, int clampSize,

@@ -13,8 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#define LOG_TAG                                                                \
-  "com_android_networkstack_com_android_net_module_util_CommonConnectivityJni"
+#define LOG_TAG "com_android_networkstack_com_android_net_module_util_CommonConnectivityJni"
 
 #include <android/log.h>
 #include <nativehelper/JNIHelp.h>
@@ -23,18 +22,18 @@ namespace android {
 int register_CommonConnectivityJni(JNIEnv *env, char const *class_name);
 
 extern "C" jint JNI_OnLoad(JavaVM *vm, void *) {
-  JNIEnv *env;
-  if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
-    __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "ERROR: GetEnv failed");
-    return JNI_ERR;
-  }
+    JNIEnv *env;
+    if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "ERROR: GetEnv failed");
+        return JNI_ERR;
+    }
 
-  if (register_CommonConnectivityJni(
-          env, "com/android/networkstack/com/android/net/module/util/"
-               "CommonConnectivityJni") < 0) {
-    return JNI_ERR;
-  }
+    if (register_CommonConnectivityJni(env,
+                                       "com/android/networkstack/com/android/net/module/util/"
+                                       "CommonConnectivityJni") < 0) {
+        return JNI_ERR;
+    }
 
-  return JNI_VERSION_1_6;
+    return JNI_VERSION_1_6;
 }
-}; // namespace android
+}  // namespace android

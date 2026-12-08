@@ -41,6 +41,7 @@ import static com.android.server.util.PermissionUtil.enforceNetworkStackCallingP
 
 import static java.lang.Integer.toUnsignedLong;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.net.INetworkStackStatusCallback;
 import android.net.IpPrefix;
@@ -84,8 +85,8 @@ import java.util.ArrayList;
  * <p>The server relies on StateMachine's handler (including send/receive operations): all internal
  * operations are done in StateMachine's looper. Public methods are thread-safe and will schedule
  * operations on that looper asynchronously.
- * @hide
  */
+@Hide
 public class DhcpServer extends StateMachine {
     private static final String REPO_TAG = "Repository";
 

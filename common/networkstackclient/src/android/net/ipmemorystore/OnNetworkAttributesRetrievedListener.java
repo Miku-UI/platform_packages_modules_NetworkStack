@@ -16,12 +16,13 @@
 
 package android.net.ipmemorystore;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 /**
  * A listener for the IpMemoryStore to return network attributes.
- * @hide
  */
+@Hide
 public interface OnNetworkAttributesRetrievedListener {
     /**
      * The memory store has come up with the answer to a query that was sent.

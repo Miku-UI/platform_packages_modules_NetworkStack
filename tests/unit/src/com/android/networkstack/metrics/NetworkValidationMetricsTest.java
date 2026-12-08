@@ -167,8 +167,7 @@ public class NetworkValidationMetricsTest {
         metrics.startCollection(WIFI_CAPABILITIES);
 
         final JSONObject info = new JSONObject(apiContent);
-        final CaptivePortalData captivePortalData = CaptivePortalDataUtils.fromJson(info,
-                s -> false);
+        final CaptivePortalData captivePortalData = CaptivePortalDataUtils.fromJson(info).first;
 
         // 1. PT_CAPPORT_API probe w CapportApiData info
         metrics.addProbeEvent(ProbeType.PT_CAPPORT_API, 1234, ProbeResult.PR_SUCCESS,

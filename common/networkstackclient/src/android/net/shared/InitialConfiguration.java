@@ -20,6 +20,7 @@ import static android.net.shared.ParcelableUtil.fromParcelableArray;
 import static android.net.shared.ParcelableUtil.toParcelableArray;
 import static android.text.TextUtils.join;
 
+import android.annotation.Hide;
 import android.net.InetAddresses;
 import android.net.InitialConfigurationParcelable;
 import android.net.IpPrefix;
@@ -34,7 +35,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/** @hide */
+@Hide
 public class InitialConfiguration {
     public final Set<LinkAddress> ipAddresses = new HashSet<>();
     public final Set<IpPrefix> directlyConnectedRoutes = new HashSet<>();

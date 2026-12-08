@@ -26,11 +26,12 @@ import static android.system.OsConstants.IFA_F_PERMANENT;
 import static android.system.OsConstants.IFA_F_TENTATIVE;
 import static android.system.OsConstants.RT_SCOPE_UNIVERSE;
 
-import static com.android.networkstack.util.NetworkStackUtils.IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION;
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ND_OPTION_PIO;
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ROUTER_ADVERTISEMENT;
+import static com.android.net.module.util.NetworkStackConstants.IPV4_ADDR_ANY;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_NEWLINK;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTPROT_KERNEL;
+import static com.android.net.module.util.netlink.NetlinkConstants.RTM_DELADDR;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_DELROUTE;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_NEWADDR;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_NEWNDUSEROPT;
@@ -50,6 +51,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.longThat;
 import static org.mockito.Mockito.any;
@@ -89,6 +91,7 @@ import android.net.RouteInfo;
 import android.net.apf.ApfCapabilities;
 import android.net.apf.ApfFilter;
 import android.net.apf.ApfFilter.ApfConfiguration;
+import android.net.dhcp.DhcpClient;
 import android.net.dhcp6.Dhcp6AddrRegTracker;
 import android.net.dhcp6.Dhcp6Client;
 import android.net.ip.IpClientLinkObserver.IpClientNetlinkMonitor;
@@ -108,14 +111,19 @@ import android.system.OsConstants;
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.net.module.util.HexDump;
 import com.android.net.module.util.InterfaceParams;
+import com.android.net.module.util.ip.IpNeighborMonitor.NeighborEvent;
 import com.android.net.module.util.netlink.NduseroptMessage;
+import com.android.net.module.util.netlink.NetlinkConstants;
+import com.android.net.module.util.netlink.NetlinkMessage;
 import com.android.net.module.util.netlink.RtNetlinkAddressMessage;
 import com.android.net.module.util.netlink.RtNetlinkLinkMessage;
 import com.android.net.module.util.netlink.RtNetlinkPrefixMessage;
 import com.android.net.module.util.netlink.RtNetlinkRouteMessage;
 import com.android.net.module.util.netlink.StructIfaddrMsg;
 import com.android.net.module.util.netlink.StructIfinfoMsg;
+import com.android.net.module.util.netlink.StructNdMsg;
 import com.android.net.module.util.netlink.StructNdOptRdnss;
 import com.android.net.module.util.netlink.StructNlMsgHdr;
 import com.android.net.module.util.netlink.StructPrefixMsg;
@@ -143,6 +151,7 @@ import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -175,6 +184,7 @@ public class IpClientTest {
     private static final String TEST_BSSID2 = "00:1A:11:22:33:44";
     private static final byte TEST_PIO_FLAGS_P_UNSET = (byte) 0xC0; // L=1,A=1,R=0,P=0
     private static final byte TEST_PIO_FLAGS_P_SET = (byte) 0xD0; // L=1,A=1,R=0,P=1
+    private static final int IF_RA_MANAGED = 0x40;
 
     private static final String TEST_GLOBAL_ADDRESS = "1234:4321::548d:2db2:4fcf:ef75/64";
     private static final String[] TEST_LOCAL_ADDRESSES = {
@@ -210,6 +220,9 @@ public class IpClientTest {
     @Mock private IpClientNetlinkMonitor mNetlinkMonitor;
     @Mock private PackageManager mPackageManager;
     @Mock private ApfFilter mApfFilter;
+    @Mock private IpReachabilityMonitor mIpReachabilityMonitor;
+    @Mock private ConnectivityPacketTracker mPacketTracker;
+    @Mock private DhcpClient mDhcpClient;
     @Mock private Dhcp6Client mDhcp6Client;
     @Mock private NetworkQuirkMetrics mQuirkMetrics;
     @Mock private Dhcp6AddrRegTracker mDhcp6AddrRegTracker;
@@ -238,6 +251,10 @@ public class IpClientTest {
         when(mDependencies.makeIpClientNetlinkMonitor(
                 any(), any(), any(), anyInt(), any(), any())).thenReturn(mNetlinkMonitor);
         when(mNetlinkMonitor.start()).thenReturn(true);
+        when(mDependencies.makeDhcpClient(any(), any(), any(), any()))
+                .thenReturn(mDhcpClient);
+        when(mDependencies.makeConnectivityPacketTracker(any(), any(), any()))
+                .thenReturn(mPacketTracker);
         when(mDependencies.makeDhcp6Client(any(), any(), any(), any(), any()))
                 .thenReturn(mDhcp6Client);
         when(mDependencies.getNetworkQuirkMetrics()).thenReturn(mQuirkMetrics);
@@ -374,6 +391,12 @@ public class IpClientTest {
         mNetlinkMessageProcessor.processNetlinkMessage(msg, TEST_UNUSED_REAL_TIME /* whenMs */);
     }
 
+    private void onInterfaceAddressRemoved(final LinkAddress la, int flags) {
+        final RtNetlinkAddressMessage msg =
+                buildRtmAddressMessage(RTM_DELADDR, la, TEST_IFINDEX, flags);
+        mNetlinkMessageProcessor.processNetlinkMessage(msg, TEST_UNUSED_REAL_TIME /* whenMs */);
+    }
+
     private void onRouteUpdated(final RouteInfo route) {
         final RtNetlinkRouteMessage msg = buildRtmRouteMessage(RTM_NEWROUTE, route, TEST_IFINDEX);
         mNetlinkMessageProcessor.processNetlinkMessage(msg, TEST_UNUSED_REAL_TIME /* whenMs */);
@@ -397,6 +420,19 @@ public class IpClientTest {
     private void onNewPrefix(final IpPrefix prefix, byte flags, long preferred, long valid) {
         final RtNetlinkPrefixMessage msg = buildRtmPrefixMessage(prefix, flags, preferred, valid);
         mNetlinkMessageProcessor.processNetlinkMessage(msg, TEST_UNUSED_REAL_TIME /* whenMs */);
+    }
+
+    private void onInterfaceInet6FlagsUpdated(int flags) {
+        final byte[] msg = HexDump.hexStringToByteArray(
+                "3c000000100005000100000000000000"   // nlmsghdr (60 bytes, RTM_NEWLINK, seq 1)
+                + "00000100e903000000000100ffffffff" // ifinfomsg (ifindex 1001, IFF_LOWER_UP)
+                + "0f000300746573745f776c616e300000" // IFLA_IFNAME ("test_wlan0")
+                + "0c000c0008000100" + String.format("%02x000000", flags)); // IFLA_PROTINFO
+        final ByteBuffer buf = ByteBuffer.wrap(msg).order(ByteOrder.LITTLE_ENDIAN);
+        final RtNetlinkLinkMessage linkMsg =
+                (RtNetlinkLinkMessage) NetlinkMessage.parse(buf, OsConstants.NETLINK_ROUTE);
+        mNetlinkMessageProcessor.processNetlinkMessage(
+                linkMsg, TEST_UNUSED_REAL_TIME /* whenMs */);
     }
 
     @Test
@@ -1040,6 +1076,37 @@ public class IpClientTest {
         verify(mDependencies).installPacketFilter(eq(TEST_IFNAME), eq(program), any());
         controller.readPacketFilterRam("test");
         verify(mDependencies).readPacketFilterRam(eq(TEST_IFNAME), any(), any());
+
+        // Fast path should not be set yet (provisioning not succeeded yet)
+        verify(mDependencies, never()).setFastPath(
+                any(), any(), anyShort(), any(), anyBoolean(), any());
+
+        // Complete IPv6 provisioning by updating addresses
+        for (String addr : TEST_LOCAL_ADDRESSES) {
+            onInterfaceAddressUpdated(new LinkAddress(addr), 0 /* flags */);
+        }
+        // IPv6 provisioning is now successful, verify setFastPath is called with IPv6 fast
+        // path enabled and 0.0.0.0 (IPV4_ADDR_ANY) IPv4 address.
+        verify(mDependencies, timeout(TEST_TIMEOUT_MS)).setFastPath(
+                eq(TEST_IFNAME), any(), eq((short) -1), eq(IPV4_ADDR_ANY), eq(true), any());
+
+        // Now add an IPv4 address
+        final LinkAddress ipv4Addr = new LinkAddress(TEST_IPV4_LINKADDRESS);
+        onInterfaceAddressUpdated(ipv4Addr, 0 /* flags */);
+        // Verify setFastPath is called with the IPv4 address and IPv6 fast path enabled
+        verify(mDependencies, timeout(TEST_TIMEOUT_MS)).setFastPath(
+                eq(TEST_IFNAME), any(), eq((short) -1), eq((Inet4Address) ipv4Addr.getAddress()),
+                eq(true), any());
+
+        // Remove addresses to lose provisioning
+        onInterfaceAddressRemoved(ipv4Addr, 0 /* flags */);
+        for (String addr : TEST_LOCAL_ADDRESSES) {
+            onInterfaceAddressRemoved(new LinkAddress(addr), 0 /* flags */);
+        }
+        // Verify setFastPath is called to disable fast path (IPV4_ADDR_ANY and false)
+        verify(mDependencies, timeout(TEST_TIMEOUT_MS)).setFastPath(
+                eq(TEST_IFNAME), any(), eq((short) -1), eq(IPV4_ADDR_ANY), eq(false), any());
+
         verifyShutdown(ipc);
     }
 
@@ -1243,6 +1310,39 @@ public class IpClientTest {
         verifyShutdown(ipc);
     }
 
+    @Test
+    public void testNeighborEvent_forwardedToApfFilter() throws Exception {
+        when(mDependencies.maybeCreateApfFilter(any(), any(), any(), any(), any(),
+                any())).thenReturn(mApfFilter);
+        final ArgumentCaptor<IpReachabilityMonitor.Callback> cbCaptor =
+                ArgumentCaptor.forClass(IpReachabilityMonitor.Callback.class);
+        when(mDependencies.getIpReachabilityMonitor(any(), any(), any(), any(),
+                cbCaptor.capture(), anyBoolean(), any(), any())).thenReturn(mIpReachabilityMonitor);
+
+        final IpClient ipc = makeIpClient(TEST_IFNAME);
+        final ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
+                .withoutIPv4()
+                .withApfCapabilities(new ApfCapabilities(4 /* version */,
+                        4096 /* maxProgramSize */, ARPHRD_ETHER))
+                .build();
+        ipc.startProvisioning(config);
+        HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
+
+        final NeighborEvent event = new NeighborEvent(
+                0 /* elapsedMs */,
+                NetlinkConstants.RTM_NEWNEIGH,
+                TEST_IFINDEX,
+                InetAddresses.parseNumericAddress("192.0.2.1"),
+                StructNdMsg.NUD_REACHABLE,
+                MacAddress.fromString("00:11:22:33:44:55")
+        );
+        cbCaptor.getValue().onNeighborEvent(event);
+        HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
+
+        verify(mApfFilter, timeout(TEST_TIMEOUT_MS)).onNeighborEvent(eq(event));
+        ipc.shutdown();
+    }
+
     private ScanResultInfo makeScanResultInfo(final String ssid, final String bssid) {
         final ByteBuffer payload = ByteBuffer.allocate(14 /* oui + type + data */);
         final byte[] data = new byte[10];
@@ -1321,8 +1421,6 @@ public class IpClientTest {
     }
 
     private IpClient prepareDhcp6PdPreferredFlagTest() throws Exception {
-        doReturn(true).when(mDependencies)
-                .isFeatureEnabled(any(), eq(IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION));
         return doProvisioningWithDefaultConfiguration();
     }
 
@@ -1565,6 +1663,177 @@ public class IpClientTest {
 
         HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
         verify(mDependencies, times(1)).makeDhcp6Client(any(), any(), any(), any(), any());
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testDhcp6PdPreferredFlag_disconnectAndReconnect() throws Exception {
+        final IpClient ipc = prepareDhcp6PdPreferredFlagTest();
+        final Handler handler = ipc.getHandler();
+
+        final IpPrefix prefix = new IpPrefix("2001:db8:1:2::/64");
+        onNewPrefix(prefix, TEST_PIO_FLAGS_P_SET, 1000 /* preferred */, 1500 /* valid */);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDependencies).makeDhcp6Client(any(), any(), any(), any(), any());
+
+        // Disconnect interface.
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Reconnect on a new network.
+        final ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
+                .withoutIPv4()
+                .withoutIpReachabilityMonitor()
+                .build();
+        ipc.startProvisioning(config);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        clearInvocations(mDhcp6Client);
+
+        // Prefix without P flag on the new network should not trigger stopDhcp6() or crash.
+        onNewPrefix(prefix, TEST_PIO_FLAGS_P_UNSET, 1000 /* preferred */, 1500 /* valid */);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDhcp6Client, never()).sendMessage(anyInt());
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testInet6Flags_disconnectAndReconnect() throws Exception {
+        final IpClient ipc = doProvisioningWithDefaultConfiguration();
+        final Handler handler = ipc.getHandler();
+
+        // Send RTM_NEWLINK with M-bit set, verify startDhcp6AddrReg is called.
+        onInterfaceInet6FlagsUpdated(IF_RA_MANAGED);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDhcp6AddrRegTracker).start(any(), any());
+
+        // Disconnect interface.
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Reconnect on a new network.
+        final ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
+                .withoutIPv4()
+                .withoutIpReachabilityMonitor()
+                .build();
+        ipc.startProvisioning(config);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        clearInvocations(mDhcp6AddrRegTracker);
+
+        // Receiving the same RA flags (M-bit set) on the new network should trigger
+        // startDhcp6AddrReg.
+        onInterfaceInet6FlagsUpdated(IF_RA_MANAGED);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDhcp6AddrRegTracker).start(any(), any());
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testDhcp6PdPreferredFlag_inFlightAlarmAfterDisconnect_ignored() throws Exception {
+        final IpClient ipc = prepareDhcp6PdPreferredFlagTest();
+        final Handler handler = ipc.getHandler();
+
+        final IpPrefix prefix = new IpPrefix("2001:db8:1:2::/64");
+        onNewPrefix(prefix, TEST_PIO_FLAGS_P_SET, 1000 /* preferred */, 1500 /* valid */);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        final OnAlarmListener alarm = verifyPrefixLifetimeAlarmSet(1000, handler);
+
+        // Disconnect interface, cancelling the alarm and resetting state.
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Trigger the in-flight alarm after disconnect. It should be ignored.
+        handler.post(() -> alarm.onAlarm());
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDhcp6Client).sendMessage(Dhcp6Client.CMD_STOP_DHCP6);
+        verify(mDhcp6Client, never()).sendMessage(Dhcp6Client.CMD_REBIND_DHCP6);
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testClearMessagesOnDhcpClientQuit() throws Exception {
+        final IpClient ipc = makeIpClient(TEST_IFNAME);
+        final Handler handler = ipc.getHandler();
+
+        ProvisioningConfiguration.Builder config = new ProvisioningConfiguration.Builder()
+                .withoutIPv6()
+                .withoutIpReachabilityMonitor();
+        ipc.startProvisioning(config.build());
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Send delayed messages
+        handler.sendMessageDelayed(handler.obtainMessage(DhcpClient.CMD_PRE_DHCP_ACTION), 10000);
+
+        assertTrue(handler.hasMessages(DhcpClient.CMD_PRE_DHCP_ACTION));
+
+        // Transition to StoppingState
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Trigger DhcpClient CMD_ON_QUIT
+        ipc.sendMessage(DhcpClient.CMD_ON_QUIT);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Verify the message is cleared
+        assertFalse(handler.hasMessages(DhcpClient.CMD_PRE_DHCP_ACTION));
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testClearMessagesOnDhcp6ClientQuit() throws Exception {
+        final IpClient ipc = prepareDhcp6PdPreferredFlagTest();
+        final Handler handler = ipc.getHandler();
+
+        // trigger Dhcp6Client to be created
+        final IpPrefix prefix = new IpPrefix("2001:db8:1:2::/64");
+        onNewPrefix(prefix, TEST_PIO_FLAGS_P_SET, 1000 /* preferred */, 1500 /* valid */);
+        HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
+        verify(mDependencies).makeDhcp6Client(any(), any(), any(), any(), any());
+
+        // Send delayed messages
+        handler.sendMessageDelayed(handler.obtainMessage(Dhcp6Client.CMD_DHCP6_RESULT), 10000);
+
+        assertTrue(handler.hasMessages(Dhcp6Client.CMD_DHCP6_RESULT));
+
+        // Transition to StoppingState
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Trigger Dhcp6Client CMD_ON_QUIT
+        ipc.sendMessage(Dhcp6Client.CMD_ON_QUIT);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Verify the message is cleared
+        assertFalse(handler.hasMessages(Dhcp6Client.CMD_DHCP6_RESULT));
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testConnectivityPacketTrackerCallback() throws Exception {
+        when(mDependencies.maybeCreateApfFilter(any(), any(), any(), any(), any(),
+                any())).thenReturn(mApfFilter);
+        final IpClient ipc = makeIpClient(TEST_IFNAME);
+        verifyApfFilterCreatedOnStart(ipc, true /* isApfSupported */);
+
+        verify(mDependencies).makeConnectivityPacketTracker(any(), any(), any());
+        verify(mPacketTracker).start(any());
+
+        final ArgumentCaptor<ConnectivityPacketTracker.PacketCallback> callbackCaptor =
+                ArgumentCaptor.forClass(ConnectivityPacketTracker.PacketCallback.class);
+        verify(mPacketTracker).setPacketCallback(callbackCaptor.capture());
+        final ConnectivityPacketTracker.PacketCallback callback = callbackCaptor.getValue();
+
+        final byte[] packet = new byte[100];
+        callback.onPacketReceived(packet, packet.length);
+
+        verify(mApfFilter).processRawPacket(eq(packet), eq(packet.length));
 
         ipc.shutdown();
     }

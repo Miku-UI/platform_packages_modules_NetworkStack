@@ -16,6 +16,7 @@
 
 package com.android.networkstack.ipmemorystore;
 
+import android.annotation.Hide;
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
@@ -37,8 +38,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Regular maintenance job service.
- * @hide
  */
+@Hide
 public class RegularMaintenanceJobService extends JobService {
     // Must be unique within the system server uid.
     public static final int REGULAR_MAINTENANCE_ID = 3345678;

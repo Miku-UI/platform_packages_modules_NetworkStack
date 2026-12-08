@@ -22,6 +22,7 @@ import static com.android.net.module.util.dhcp6.Dhcp6Packet.IAID;
 import static com.android.net.module.util.dhcp6.Dhcp6Packet.PrefixDelegation;
 import static com.android.net.module.util.NetworkStackConstants.RFC7421_PREFIX_LENGTH;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.net.ip.IpClient;
 import android.os.Message;
@@ -52,9 +53,8 @@ import java.util.function.IntSupplier;
  * A DHCPv6 client.
  *
  * So far only support IA_PD (prefix delegation), not for IA_NA/IA_TA yet.
- *
- * @hide
  */
+@Hide
 public class Dhcp6Client extends StateMachine {
     private static final String TAG = Dhcp6Client.class.getSimpleName();
     private static final boolean DBG = true;
@@ -77,7 +77,38 @@ public class Dhcp6Client extends StateMachine {
     public static final int DHCP6_PD_PREFIX_EXPIRED = 2;
 
     // Notification from DHCPv6 state machine before quitting
-    public static final int CMD_ON_QUIT = PUBLIC_BASE + 4;
+    public static final int CMD_ON_QUIT = PUBLIC_BASE + 5;
+
+    private static final int[] ALLOWED_MESSAGES_TO_CONTROLLER = new int[] {
+            CMD_DHCP6_RESULT,
+            CMD_ON_QUIT,
+    };
+
+    /**
+     * Get the list of messages that Dhcp6Client can send to IpClient.
+     */
+    public static int[] getMessagesToIpClient() {
+        return ALLOWED_MESSAGES_TO_CONTROLLER;
+    }
+
+    private static boolean isMessageToIpClient(int what) {
+        for (int i = 0; i < ALLOWED_MESSAGES_TO_CONTROLLER.length; i++) {
+            if (what == ALLOWED_MESSAGES_TO_CONTROLLER[i]) return true;
+        }
+        return false;
+    }
+
+    private void sendMessageToController(int what) {
+        sendMessageToController(what, 0, 0, null);
+    }
+
+    private void sendMessageToController(int what, int arg1, int arg2, Object obj) {
+        if (!isMessageToIpClient(what)) {
+            throw new IllegalArgumentException("Message " + what
+                    + " is not in getMessagesToIpClient list");
+        }
+        mController.sendMessage(what, arg1, arg2, obj);
+    }
 
     // Internal messages.
     private static final int PRIVATE_BASE        = IpClient.DHCP6CLIENT_CMD_BASE + 100;
@@ -201,9 +232,8 @@ public class Dhcp6Client extends StateMachine {
 
     /**
      * Quit the Dhcp6 StateMachine.
-     *
-     * @hide
      */
+    @Hide
     public void doQuit() {
         Log.d(TAG, "doQuit");
         quit();
@@ -212,7 +242,7 @@ public class Dhcp6Client extends StateMachine {
     @Override
     protected void onQuitting() {
         Log.d(TAG, "onQuitting");
-        mController.sendMessage(CMD_ON_QUIT);
+        sendMessageToController(CMD_ON_QUIT);
     }
 
     /**
@@ -422,7 +452,7 @@ public class Dhcp6Client extends StateMachine {
     }
 
     private void notifyPrefixDelegation(int result, @Nullable final List<IaPrefixOption> ipos) {
-        mController.sendMessage(CMD_DHCP6_RESULT, result, 0, ipos);
+        sendMessageToController(CMD_DHCP6_RESULT, result, 0, ipos);
     }
 
     private void clearDhcp6State() {

@@ -16,13 +16,14 @@
 
 package android.net.shared;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.net.Layer2InformationParcelable;
 import android.net.MacAddress;
 
 import java.util.Objects;
 
-/** @hide */
+@Hide
 public class Layer2Information {
     @Nullable
     public final String mL2Key;

@@ -16,12 +16,13 @@
 
 package android.net.ipmemorystore;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 /**
  * A listener for the IpMemoryStore to return a response about network sameness.
- * @hide
  */
+@Hide
 public interface OnSameL3NetworkResponseListener {
     /**
      * The memory store has come up with the answer to a query that was sent.
